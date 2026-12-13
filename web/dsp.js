@@ -172,7 +172,39 @@ export const AcousticDSP = (() => {
     const pre = Math.floor(0.002 * sampleRate);
     const post = Math.floor(2.2 * sampleRate);
     const start = Math.max(0, peakIdx - pre);
-    const sliced = outR.slice(start, Math.min(outR.length, start + pre + post));
+    let sliced = outR.slice(start, Math.min(outR.length, start + pre + post));
+
+    // Measure pre-peak anti-causal noise floor so dry rooms aren't padded with 2s of mic noise
+    const nfStart = Math.max(0, peakIdx - Math.floor(0.18 * sampleRate));
+    const nfEnd = Math.max(nfStart, peakIdx - Math.floor(0.015 * sampleRate));
+    let nfSq = 0, nfCount = 0;
+    for (let i = nfStart; i < nfEnd; i++) { nfSq += outR[i] * outR[i]; nfCount++; }
+    const noiseRms = nfCount > 64 ? Math.sqrt(nfSq / nfCount) : peakVal * 0.005;
+
+    const winLen = Math.max(128, Math.floor(0.015 * sampleRate));
+    const minKeep = Math.min(sliced.length, pre + Math.floor(0.18 * sampleRate));
+    let cutIdx = sliced.length;
+    let belowStreak = 0;
+    for (let i = minKeep; i + winLen <= sliced.length; i += winLen) {
+      let wSq = 0;
+      for (let j = i; j < i + winLen; j++) wSq += sliced[j] * sliced[j];
+      const wRms = Math.sqrt(wSq / winLen);
+      if (wRms < noiseRms * 2.2) {
+        belowStreak++;
+        if (belowStreak >= 2) {
+          cutIdx = Math.min(sliced.length, i + Math.floor(0.04 * sampleRate));
+          break;
+        }
+      } else {
+        belowStreak = 0;
+      }
+    }
+    sliced = sliced.slice(0, cutIdx);
+    const fadeSamples = Math.min(sliced.length >> 1, Math.floor(0.06 * sampleRate));
+    for (let i = 0; i < fadeSamples; i++) {
+      const idx = sliced.length - fadeSamples + i;
+      sliced[idx] *= 0.5 * (1 + Math.cos((Math.PI * i) / Math.max(1, fadeSamples)));
+    }
 
     let maxMag = 0;
     for (let i = 0; i < sliced.length; i++) maxMag = Math.max(maxMag, Math.abs(sliced[i]));
@@ -185,10 +217,18 @@ export const AcousticDSP = (() => {
 
   function applyCalibration(roomIR, calIR) {
     if (!roomIR?.length || !calIR?.length) return roomIR;
-    const fftSize = nextPow2(Math.max(roomIR.length, calIR.length));
+    // Window STD calibration strictly to 32ms direct speaker/mic response so no noise tail smears in
+    const calWin = Math.min(calIR.length, 1536);
+    const calClean = new Float32Array(calWin);
+    for (let i = 0; i < calWin; i++) {
+      const fade = i > calWin * 0.5 ? 0.5 * (1 + Math.cos((Math.PI * (i - calWin * 0.5)) / (calWin * 0.5))) : 1.0;
+      calClean[i] = calIR[i] * fade;
+    }
+
+    const fftSize = nextPow2(Math.max(roomIR.length, calClean.length));
     const rR = new Float32Array(fftSize), rI = new Float32Array(fftSize);
     const cR = new Float32Array(fftSize), cI = new Float32Array(fftSize);
-    rR.set(roomIR); cR.set(calIR);
+    rR.set(roomIR); cR.set(calClean);
     fft(rR, rI, false); fft(cR, cI, false);
 
     let powerSum = 0;
@@ -527,12 +567,11 @@ export const AcousticDSP = (() => {
     }
 
     if (wetOnly) {
-      // Total L2 energy normalization prevents long tails & resonant modes from clipping
+      // Only tame excessive L2 energy on giant rooms; preserve natural quietness of dry rooms
       let totalE = 0;
       for (let i = 0; i < maxLen; i++) totalE += outL[i] * outL[i] + outR[i] * outR[i];
       const l2 = Math.sqrt(totalE * 0.5);
-      const targetL2 = 0.42;
-      const gain = Math.min(1.15, targetL2 / Math.max(1e-4, l2));
+      const gain = l2 > 0.42 ? (0.42 / l2) : Math.min(1.0, 0.32 / Math.max(0.24, l2));
       for (let i = 0; i < maxLen; i++) { outL[i] *= gain; outR[i] *= gain; }
     }
 
@@ -742,15 +781,29 @@ export const AcousticDSP = (() => {
       for (let i = 0; i < tailLen; i++) out[i] += recorded[start + i];
       count++;
     }
+    let trimmed = out;
     if (count > 0) {
       let maxMag = 0;
       for (let i = 0; i < tailLen; i++) { out[i] /= count; maxMag = Math.max(maxMag, Math.abs(out[i])); }
+      // Trim ping tail at noise floor as well
+      const nfTailStart = Math.floor(tailLen * 0.78);
+      let nfSq = 0;
+      for (let i = nfTailStart; i < tailLen; i++) nfSq += out[i] * out[i];
+      const noiseRms = Math.sqrt(nfSq / Math.max(1, tailLen - nfTailStart));
+      const winLen = Math.max(128, Math.floor(0.015 * sampleRate));
+      let cutIdx = tailLen;
+      for (let i = Math.floor(0.15 * sampleRate); i + winLen <= tailLen; i += winLen) {
+        let wSq = 0;
+        for (let j = i; j < i + winLen; j++) wSq += out[j] * out[j];
+        if (Math.sqrt(wSq / winLen) < noiseRms * 2.2) { cutIdx = i + Math.floor(0.04 * sampleRate); break; }
+      }
+      trimmed = out.slice(0, Math.min(tailLen, cutIdx));
       if (maxMag > 1e-6) {
         const norm = 0.9 / maxMag;
-        for (let i = 0; i < tailLen; i++) out[i] *= norm;
+        for (let i = 0; i < trimmed.length; i++) trimmed[i] *= norm;
       }
     }
-    return out;
+    return trimmed;
   }
 
   return {

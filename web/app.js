@@ -200,7 +200,15 @@ function applyMixGains() {
 
 function syncConvolverIR() {
   const room = getSelectedRoom();
-  if (!room || !room.positions.length) return;
+  if (!room || !room.positions.length) {
+    // Clear stale reverb from previous room immediately!
+    if (audioCtx && convolverNode) {
+      const silent = audioCtx.createBuffer(2, 256, audioCtx.sampleRate);
+      convolverNode.buffer = silent;
+    }
+    if (holoEngine && room) holoEngine.setRoom(room, new Float32Array(1024), 48000);
+    return;
+  }
   const srcRate = room.sampleRate || 48000;
   const stereo = AcousticDSP.interpolateStereoIR(
     room.positions, room.listenerX, room.listenerY,
@@ -840,6 +848,17 @@ function bindEvents() {
   };
   el('btn-new-room-2').onclick = createFromRooms;
   el('new-room-name-rooms').onkeydown = (e) => { if (e.key === 'Enter') createFromRooms(); };
+  el('btn-reset-presets').onclick = () => {
+    const customs = state.rooms.filter((r) => !r.isDemo);
+    const demos = buildDemoRooms();
+    state.rooms = [...customs, ...demos];
+    if (!state.rooms.some((r) => r.id === state.selectedRoomId)) {
+      state.selectedRoomId = state.rooms[0]?.id || null;
+    }
+    saveStore();
+    syncConvolverIR();
+    renderUI();
+  };
 
   const saveSessionRoom = () => {
     if (!state.sessionPositions.length) return;
