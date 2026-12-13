@@ -1,7 +1,7 @@
 import { AcousticDSP, ROOM_PRESETS } from './dsp.js';
 import {
   drawWaterfall3D, drawETCRadar, drawFrequencyResonance,
-  drawFloorplan, drawLiveOutputMeter, drawCaptureComparison,
+  Floorplan3DStage, drawLiveOutputMeter, drawCaptureComparison,
   drawPlacementGuide, placementCanvasToAnchor, computeAutoPlacement
 } from './visualizers.js';
 import { HoloAcousticEngine } from './holo3d.js';
@@ -70,6 +70,7 @@ let holdRecNode = null;
 let holdChunks = [];
 let holoEngine = null;
 let captureHolo = null;
+let floorplan3D = null;
 let capAnalyser = null;
 let capFreqBins = null;
 
@@ -922,17 +923,24 @@ function bindEvents() {
     const v = parseFloat(e.target.value);
     el('val-height').textContent = `${Math.round(v * 100)}%`;
     if (holoEngine) holoEngine.setListenerHeight(v);
+    if (floorplan3D) floorplan3D.listenerHeight = v;
   };
 
-  // 3D View Mode Toggles & Actions
-  const viewIds = { 'view-hybrid': 'hybrid', 'view-spectro': 'spectrogram', 'view-wave': 'interference' };
-  Object.entries(viewIds).forEach(([id, mode]) => {
-    el(id).onclick = () => {
-      if (!holoEngine) return;
-      holoEngine.setViewMode(mode);
-      Object.keys(viewIds).forEach((k) => el(k).classList.toggle('selected', k === id));
-    };
-  });
+  // 3D View Mode Toggles & Actions (coherent single-model views)
+  const setHoloMode = (mode) => {
+    if (!holoEngine) return;
+    holoEngine.setViewMode(mode);
+    el('view-wave').classList.toggle('selected', mode === 'wave');
+    el('view-spectro').classList.toggle('selected', mode === 'spectrogram');
+    const isSpec = mode === 'spectrogram';
+    el('spec-live').classList.toggle('hidden', !isSpec);
+    el('spec-ir').classList.toggle('hidden', !isSpec);
+    el('holo-axis-caption').textContent = isSpec
+      ? '3D Spectrogram (Time 0ms → Tail × Freq 40Hz → 16kHz × dB) · Drag to orbit'
+      : 'Spatial Wave Field (Room X × Z) · Real IR Decay & Wall Reflections · Drag to orbit';
+  };
+  el('view-wave').onclick = () => setHoloMode('wave');
+  el('view-spectro').onclick = () => setHoloMode('spectrogram');
   el('layer-orbit').onclick = () => {
     if (!holoEngine) return;
     holoEngine.autoOrbit = !holoEngine.autoOrbit;
@@ -1009,19 +1017,17 @@ function bindEvents() {
     a.click();
   };
 
-  const fp = el('floorplan-canvas');
-  let dragging = false;
-  const moveListener = (clientX, clientY) => {
+  floorplan3D = new Floorplan3DStage(el('floorplan-canvas'), (lx, ly, lh) => {
     const room = getSelectedRoom();
     if (!room) return;
-    const rect = fp.getBoundingClientRect();
-    room.listenerX = Math.min(0.94, Math.max(0.06, (clientX - rect.left) / rect.width));
-    room.listenerY = Math.min(0.94, Math.max(0.06, (clientY - rect.top) / rect.height));
+    room.listenerX = lx;
+    room.listenerY = ly;
+    el('sl-height').value = String(lh);
+    el('val-height').textContent = `${Math.round(lh * 100)}%`;
+    if (holoEngine) holoEngine.setListenerHeight(lh);
     syncConvolverIR();
-  };
-  fp.onpointerdown = (e) => { dragging = true; fp.setPointerCapture(e.pointerId); moveListener(e.clientX, e.clientY); };
-  fp.onpointermove = (e) => { if (dragging) moveListener(e.clientX, e.clientY); };
-  fp.onpointerup = () => { dragging = false; saveStore(); };
+    saveStore();
+  });
 
   // Draggable fixed PC Mic / BT Speaker anchor inside the placement guide
   const pc = el('placement-canvas');
@@ -1069,8 +1075,8 @@ function startAnimationLoop() {
       }
     } else if (state.activeTab === 'live') {
       const room = getSelectedRoom();
-      if (room) drawFloorplan(el('floorplan-canvas'), room, state.isPlayingAudio || state.outputLevel > 0.01, state.outputLevel, t);
       const activeOut = state.isPlayingAudio || state.outputLevel > 0.01;
+      if (room && floorplan3D) floorplan3D.render(room, activeOut, state.outputLevel, t);
       el('live-state-pill').textContent = activeOut ? 'Active Reverb Tail' : 'Idle';
       drawLiveOutputMeter(el('live-output-canvas'), outFreqBins ? Array.from(outFreqBins).slice(0, 48) : null, outWaveBins, activeOut, t);
 

@@ -276,112 +276,221 @@ function wallIntersection(mirror, listener, wallIdx, w, h) {
   return null;
 }
 
-export function drawFloorplan(canvas, room, isPlaying, outputLevel, t) {
-  const { ctx, w, h } = setupCanvas(canvas);
-  const spk = { x: room.speakerX * w, y: room.speakerY * h };
-  const lst = { x: room.listenerX * w, y: room.listenerY * h };
-  const audioBoost = isPlaying ? Math.min(1, (outputLevel || 0) * 1.8) : 0;
+export class Floorplan3DStage {
+  constructor(canvas, onChangePosition) {
+    this.canvas = canvas;
+    this.onChangePosition = onChangePosition;
+    this.yaw = 0.62;
+    this.pitch = 0.52;
+    this.dist = 3.25;
+    this.listenerHeight = 0.35;
+    this.room = null;
+    this.dragMode = null; // 'listenerXZ' | 'listenerY' | 'orbit'
+    this.lastPtr = { x: 0, y: 0 };
+    this.lastScreenLst = { x: 0, y: 0 };
+    this.bindEvents();
+  }
 
-  // Standing-wave corner bass pressure glow
-  [[0, 0], [w, 0], [0, h], [w, h]].forEach(([cx, cy]) => {
-    const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, 90 + audioBoost * 50);
-    g.addColorStop(0, `rgba(158, 97, 250, ${0.14 + audioBoost * 0.22})`);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  });
+  project(pt3, w, h) {
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const x1 = pt3[0] * cy - pt3[2] * sy;
+    const z1 = pt3[0] * sy + pt3[2] * cy;
+    const y1 = pt3[1] - 0.35;
+    const y2 = y1 * cp + z1 * sp;
+    const z2 = -y1 * sp + z1 * cp + this.dist;
+    const scale = (Math.min(w, h) * 1.48) / Math.max(0.6, z2);
+    return { x: w * 0.5 + x1 * scale, y: h * 0.52 - y2 * scale, depth: z2, scale };
+  }
 
-  // Subtle floor grid
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-  ctx.lineWidth = 1;
-  for (let c = 1; c < 8; c++) { ctx.beginPath(); ctx.moveTo((w * c) / 8, 0); ctx.lineTo((w * c) / 8, h); ctx.stroke(); }
-  for (let r = 1; r < 6; r++) { ctx.beginPath(); ctx.moveTo(0, (h * r) / 6); ctx.lineTo(w, (h * r) / 6); ctx.stroke(); }
+  screenToRoomXZ(clientX, clientY, w, h, yWorld) {
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = (clientX - rect.left) - w * 0.5;
+    const sy = h * 0.52 - (clientY - rect.top);
+    const f = Math.min(w, h) * 1.48;
+    const cy = Math.cos(this.yaw), syaw = Math.sin(this.yaw);
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
 
-  // Acoustic wave interference rings from speaker
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 4; i++) {
-    const prog = (t * (isPlaying ? 1.15 : 0.35) + i / 4) % 1;
-    const r = prog * Math.max(w, h) * 0.9;
+    const eyeZ1 = -this.dist * cp;
+    const eye = [eyeZ1 * syaw, 0.35 + this.dist * sp, eyeZ1 * cy];
+    const nx = sx / f, ny = sy / f;
+    const rx1 = nx;
+    const ry1 = ny * cp - sp;
+    const rz1 = ny * sp + cp;
+    const dx = rx1 * cy + rz1 * syaw;
+    const dy = ry1;
+    const dz = -rx1 * syaw + rz1 * cy;
+
+    if (Math.abs(dy) < 0.05) return null;
+    const tHit = (yWorld - eye[1]) / dy;
+    if (tHit <= 0) return null;
+    const wx = eye[0] + dx * tHit;
+    const wz = eye[2] + dz * tHit;
+    return {
+      lx: Math.min(0.94, Math.max(0.06, (wx / 0.9 + 1) * 0.5)),
+      ly: Math.min(0.94, Math.max(0.06, (wz / 0.9 + 1) * 0.5))
+    };
+  }
+
+  bindEvents() {
+    const c = this.canvas;
+    c.addEventListener('pointerdown', (e) => {
+      const rect = c.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      this.lastPtr = { x: e.clientX, y: e.clientY };
+      const dLst = Math.hypot(px - this.lastScreenLst.x, py - this.lastScreenLst.y);
+      if (dLst < 28) {
+        this.dragMode = e.shiftKey ? 'listenerY' : 'listenerXZ';
+      } else {
+        this.dragMode = 'orbit';
+      }
+      c.setPointerCapture(e.pointerId);
+    });
+
+    c.addEventListener('pointermove', (e) => {
+      if (!this.dragMode) return;
+      const rect = c.getBoundingClientRect();
+      const dx = e.clientX - this.lastPtr.x;
+      const dy = e.clientY - this.lastPtr.y;
+      this.lastPtr = { x: e.clientX, y: e.clientY };
+
+      if (this.dragMode === 'orbit') {
+        this.yaw -= dx * 0.009;
+        this.pitch = Math.max(0.24, Math.min(1.32, this.pitch + dy * 0.008));
+      } else if (this.dragMode === 'listenerY' && this.room) {
+        this.listenerHeight = Math.max(0.08, Math.min(0.92, this.listenerHeight - dy * 0.005));
+        this.onChangePosition(this.room.listenerX, this.room.listenerY, this.listenerHeight);
+      } else if (this.dragMode === 'listenerXZ' && this.room) {
+        const hit = this.screenToRoomXZ(e.clientX, e.clientY, rect.width, rect.height, this.listenerHeight * 0.85);
+        if (hit) {
+          this.onChangePosition(hit.lx, hit.ly, this.listenerHeight);
+        }
+      }
+    });
+
+    c.addEventListener('pointerup', () => { this.dragMode = null; });
+    c.addEventListener('pointercancel', () => { this.dragMode = null; });
+  }
+
+  render(room, isPlaying, outputLevel, t) {
+    this.room = room;
+    const { ctx, w, h } = setupCanvas(this.canvas);
+    if (!room) return;
+
+    const to3D = (nx, ny, hNorm = 0) => [(nx * 2 - 1) * 0.9, hNorm * 0.85, (ny * 2 - 1) * 0.9];
+    const P = (pt) => this.project(pt, w, h);
+
+    // 3D Room Prism Box ([-0.9..0.9, 0..0.85, -0.9..0.9])
+    const box = [
+      [-0.9, 0, -0.9], [0.9, 0, -0.9], [0.9, 0, 0.9], [-0.9, 0, 0.9],
+      [-0.9, 0.85, -0.9], [0.9, 0.85, -0.9], [0.9, 0.85, 0.9], [-0.9, 0.85, 0.9]
+    ].map(P);
+
+    // Floor fill & grid
+    ctx.fillStyle = 'rgba(18, 25, 45, 0.55)';
     ctx.beginPath();
-    ctx.arc(spk.x, spk.y, r, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(38,224,245,${(1 - prog) * (0.14 + audioBoost * 0.45)})`;
-    ctx.lineWidth = 1.6 + audioBoost * 1.6;
-    ctx.stroke();
+    ctx.moveTo(box[0].x, box[0].y); ctx.lineTo(box[1].x, box[1].y);
+    ctx.lineTo(box[2].x, box[2].y); ctx.lineTo(box[3].x, box[3].y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    for (let g = 1; g < 4; g++) {
+      const f = -0.9 + (1.8 * g) / 4;
+      const a = P([f, 0, -0.9]), b = P([f, 0, 0.9]);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      const c = P([-0.9, 0, f]), d = P([0.9, 0, f]);
+      ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+    }
+
+    // Room wireframe edges
+    ctx.strokeStyle = 'rgba(38, 224, 245, 0.30)';
+    ctx.lineWidth = 1.2;
+    [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(([i, j]) => {
+      ctx.beginPath(); ctx.moveTo(box[i].x, box[i].y); ctx.lineTo(box[j].x, box[j].y); ctx.stroke();
+    });
+
+    const spk3 = to3D(room.speakerX, room.speakerY, 0.32);
+    const lst3 = to3D(room.listenerX, room.listenerY, this.listenerHeight);
+    const spkP = P(spk3), lstP = P(lst3);
+    const spkFloor = P([spk3[0], 0, spk3[2]]), lstFloor = P([lst3[0], 0, lst3[2]]);
+    this.lastScreenLst = { x: lstP.x, y: lstP.y };
+
+    const audioBoost = isPlaying ? Math.min(1, (outputLevel || 0) * 1.8) : 0;
+
+    // 6-Surface 3D Reflection Rays (Left, Right, Front, Back, Floor, Ceiling)
+    const bounces = [
+      [-0.9, (spk3[1] + lst3[1]) * 0.5, (spk3[2] + lst3[2]) * 0.5],
+      [ 0.9, (spk3[1] + lst3[1]) * 0.5, (spk3[2] + lst3[2]) * 0.5],
+      [(spk3[0] + lst3[0]) * 0.5, (spk3[1] + lst3[1]) * 0.5, -0.9],
+      [(spk3[0] + lst3[0]) * 0.5, (spk3[1] + lst3[1]) * 0.5,  0.9],
+      [(spk3[0] + lst3[0]) * 0.5, 0.0,  (spk3[2] + lst3[2]) * 0.5],
+      [(spk3[0] + lst3[0]) * 0.5, 0.85, (spk3[2] + lst3[2]) * 0.5]
+    ];
+    bounces.forEach((b3, idx) => {
+      const bP = P(b3);
+      ctx.strokeStyle = `rgba(158, 97, 250, ${0.32 + audioBoost * 0.42})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(spkP.x, spkP.y); ctx.lineTo(bP.x, bP.y); ctx.lineTo(lstP.x, lstP.y); ctx.stroke();
+
+      ctx.fillStyle = 'rgba(250, 173, 56, 0.82)';
+      ctx.beginPath(); ctx.arc(bP.x, bP.y, 2.8, 0, Math.PI * 2); ctx.fill();
+
+      const ph = (t * (isPlaying ? 1.3 : 0.4) + idx * 0.17) % 1;
+      const qx = ph < 0.5 ? spkP.x + (bP.x - spkP.x) * ph * 2 : bP.x + (lstP.x - bP.x) * (ph - 0.5) * 2;
+      const qy = ph < 0.5 ? spkP.y + (bP.y - spkP.y) * ph * 2 : bP.y + (lstP.y - bP.y) * (ph - 0.5) * 2;
+      ctx.fillStyle = THEME.cyan;
+      ctx.beginPath(); ctx.arc(qx, qy, 2.2, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Direct 3D ray + vertical drop stems to floor
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(51, 235, 163, 0.75)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(spkP.x, spkP.y); ctx.lineTo(lstP.x, lstP.y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath(); ctx.moveTo(spkP.x, spkP.y); ctx.lineTo(spkFloor.x, spkFloor.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(lstP.x, lstP.y); ctx.lineTo(lstFloor.x, lstFloor.y); ctx.stroke();
+    ctx.restore();
+
+    // Captured spot markers on 3D floor
+    ctx.font = '600 9.5px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    for (const pos of room.positions || []) {
+      const pt = P(to3D(pos.x, pos.y, 0.02));
+      ctx.fillStyle = THEME.amber;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.fillText(pos.name, pt.x, pt.y + 12);
+    }
+
+    // Source 3D Orb
+    ctx.fillStyle = THEME.card; ctx.strokeStyle = THEME.cyan; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(spkP.x, spkP.y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = THEME.cyan; ctx.fillText('Source', spkP.x, spkP.y - 14);
+
+    // Listener 3D Orb
+    ctx.save();
+    ctx.shadowColor = THEME.mint; ctx.shadowBlur = 12 + audioBoost * 10;
+    ctx.fillStyle = THEME.mint;
+    ctx.beginPath(); ctx.arc(lstP.x, lstP.y, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#051014'; ctx.font = '800 9px system-ui, sans-serif';
+    ctx.fillText('YOU', lstP.x, lstP.y + 3);
+
+    // 3D Telemetry HUD
+    const d3d = Math.hypot(room.listenerX - room.speakerX, room.listenerY - room.speakerY, this.listenerHeight - 0.32);
+    const zone = d3d < 0.32 ? 'Intimate / Direct' : (d3d < 0.60 ? 'Sweet Spot' : 'Deep Reverb Field');
+    ctx.fillStyle = 'rgba(10,13,23,0.78)';
+    ctx.fillRect(8, 8, 224, 20);
+    ctx.fillStyle = THEME.mint;
+    ctx.font = '600 10px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${zone} · H ${Math.round(this.listenerHeight * 100)}%`, 14, 21);
   }
-  ctx.restore();
-
-  // Direct sound path
-  ctx.save();
-  ctx.setLineDash([5, 4]);
-  ctx.beginPath(); ctx.moveTo(spk.x, spk.y); ctx.lineTo(lst.x, lst.y);
-  ctx.strokeStyle = 'rgba(51,235,163,0.68)';
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-  ctx.restore();
-
-  // 4 First-order image-source wall bounces + animated traveling pulses
-  const mirrors = [
-    { x: -spk.x, y: spk.y }, { x: 2 * w - spk.x, y: spk.y },
-    { x: spk.x, y: -spk.y }, { x: spk.x, y: 2 * h - spk.y }
-  ];
-  mirrors.forEach((m, idx) => {
-    const b = wallIntersection(m, lst, idx, w, h);
-    if (!b) return;
-    ctx.beginPath(); ctx.moveTo(spk.x, spk.y); ctx.lineTo(b.x, b.y); ctx.lineTo(lst.x, lst.y);
-    ctx.strokeStyle = `rgba(158,97,250,${0.42 + audioBoost * 0.35})`;
-    ctx.lineWidth = 1.3;
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(250,173,56,0.88)';
-    ctx.beginPath(); ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2); ctx.fill();
-
-    // Animated pulse traveling along the bounce ray
-    const pulse = (t * (isPlaying ? 1.4 : 0.45) + idx * 0.22) % 1;
-    const px = pulse < 0.5
-      ? spk.x + (b.x - spk.x) * (pulse * 2)
-      : b.x + (lst.x - b.x) * ((pulse - 0.5) * 2);
-    const py = pulse < 0.5
-      ? spk.y + (b.y - spk.y) * (pulse * 2)
-      : b.y + (lst.y - b.y) * ((pulse - 0.5) * 2);
-    ctx.fillStyle = THEME.cyan;
-    ctx.beginPath(); ctx.arc(px, py, 2.5, 0, Math.PI * 2); ctx.fill();
-  });
-
-  // Captured spots
-  ctx.font = '600 10px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  for (const pos of room.positions || []) {
-    const px = pos.x * w, py = pos.y * h;
-    ctx.fillStyle = THEME.amber;
-    ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    ctx.fillText(pos.name, px, py + 14);
-  }
-
-  // Speaker handle
-  ctx.fillStyle = THEME.card; ctx.strokeStyle = THEME.cyan; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(spk.x, spk.y, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = THEME.cyan; ctx.fillText('Source', spk.x, spk.y + 24);
-
-  // Listener handle
-  ctx.save();
-  ctx.shadowColor = THEME.mint; ctx.shadowBlur = 14 + audioBoost * 12;
-  ctx.fillStyle = THEME.mint;
-  ctx.beginPath(); ctx.arc(lst.x, lst.y, 15, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = '#061014'; ctx.font = '700 10px system-ui, sans-serif';
-  ctx.fillText('YOU', lst.x, lst.y + 3.5);
-
-  // Presence HUD
-  const d = Math.hypot(room.listenerX - room.speakerX, room.listenerY - room.speakerY);
-  const zone = d < 0.28 ? 'Intimate / Direct' : (d < 0.55 ? 'Sweet Spot' : 'Deep Reverb Field');
-  ctx.fillStyle = 'rgba(10,13,23,0.75)';
-  ctx.fillRect(8, 8, 136, 20);
-  ctx.fillStyle = THEME.mint;
-  ctx.font = '600 10px ui-monospace, monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText(zone, 14, 21);
 }
 
 export function drawLiveOutputMeter(canvas, freqBins, waveformBins, isActive, t) {

@@ -314,7 +314,7 @@ export class HoloAcousticEngine {
     this.targetPitch = 0.56;
     this.targetDistance = 4.55;
     this.autoOrbit = true;
-    this.viewMode = 'hybrid'; // 'hybrid' | 'spectrogram' | 'interference'
+    this.viewMode = 'wave'; // 'wave' (3D Spatial Room X*Y*Z) | 'spectrogram' (3D STFT Time*Freq*dB)
     this.spectroSource = 'live'; // 'live' (scrolling FFT) | 'ir' (static room model)
 
     this.T = 72;
@@ -606,7 +606,7 @@ export class HoloAcousticEngine {
     this.pitch += (this.targetPitch - this.pitch) * 0.12;
     this.distance += (this.targetDistance - this.distance) * 0.12;
 
-    const targetY = this.viewMode === 'interference' ? -0.15 : 0.28;
+    const targetY = this.viewMode === 'wave' ? -0.10 : 0.22;
     const eye = [
       Math.cos(this.pitch) * Math.sin(this.yaw) * this.distance,
       targetY + Math.sin(this.pitch) * this.distance,
@@ -637,7 +637,7 @@ export class HoloAcousticEngine {
     }
     if (this.waveEnergy < 0.006) this.waveEnergy = 0.0;
 
-    // Derive unified 16-bin spatial envelope from live spectrogram + room IR envelope
+    // Derive unified 16-bin spatial envelope from room IR + live energy
     for (let i = 0; i < 16; i++) {
       const tIdx = Math.min(this.T - 1, Math.floor((i / 15) * (this.T - 1)));
       let slicePeak = 0;
@@ -647,12 +647,12 @@ export class HoloAcousticEngine {
       }
       this.liveEnv[i] = this.spectroSource === 'ir'
         ? this.irEnv[i]
-        : Math.min(1.0, this.irEnv[i] * 0.35 + slicePeak * 0.85);
+        : Math.min(1.0, this.irEnv[i] * 0.45 + slicePeak * 0.75);
     }
 
-    // 1. Render Wave Interference Surface (in Hybrid or Interference mode)
-    if (this.viewMode === 'hybrid' || this.viewMode === 'interference') {
-      const floorY = this.viewMode === 'hybrid' ? -0.34 : -0.12;
+    // 1. Render Real Spatial 3D Room Wave Field (X * Z * Amplitude)
+    if (this.viewMode === 'wave') {
+      const floorY = -0.14;
       gl.disable(gl.BLEND);
       gl.useProgram(this.waveProg);
 
@@ -687,25 +687,19 @@ export class HoloAcousticEngine {
       gl.disableVertexAttribArray(gLoc);
     }
 
-    // 2. Render Shaded 3D STFT Spectrogram Terrain (in Hybrid or Spectrogram mode)
-    if ((this.viewMode === 'hybrid' || this.viewMode === 'spectrogram') && this.specIdxCount > 0) {
+    // 2. Render Real 3D STFT Spectrogram Terrain (Time * Freq * dB) + Coherent Mirror Base
+    if (this.viewMode === 'spectrogram' && this.specIdxCount > 0) {
       if (this.specDirty) {
         if (this.spectroSource === 'ir') {
-          this.updateSpectrogramVertices(this.irGrid);
+          this.updateSpectrogramVertices(this.irGrid, -0.10);
         } else {
           for (let i = 0; i < this.blendGrid.length; i++) {
             this.blendGrid[i] = Math.min(1.0, this.irGrid[i] * 0.22 + this.liveGrid[i] * 0.95);
           }
-          this.updateSpectrogramVertices(this.blendGrid);
+          this.updateSpectrogramVertices(this.blendGrid, -0.10);
         }
       }
-      if (this.viewMode === 'hybrid') {
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      } else {
-        gl.disable(gl.BLEND);
-      }
-
+      gl.disable(gl.BLEND);
       gl.useProgram(this.spectroProg);
       const pLoc = gl.getAttribLocation(this.spectroProg, 'aPos');
       const nLoc = gl.getAttribLocation(this.spectroProg, 'aNorm');
@@ -728,7 +722,7 @@ export class HoloAcousticEngine {
       gl.uniform1f(gl.getUniformLocation(this.spectroProg, 'uTime'), nowSec);
       gl.uniform3fv(gl.getUniformLocation(this.spectroProg, 'uEye'), eye);
       gl.uniform1f(gl.getUniformLocation(this.spectroProg, 'uScanFrac'), scanFrac);
-      gl.uniform1f(gl.getUniformLocation(this.spectroProg, 'uAlpha'), this.viewMode === 'hybrid' ? 0.84 : 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.spectroProg, 'uAlpha'), 1.0);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.specIdxBuf);
       gl.drawElements(gl.TRIANGLES, this.specIdxCount, gl.UNSIGNED_SHORT, 0);
@@ -736,7 +730,6 @@ export class HoloAcousticEngine {
       gl.disableVertexAttribArray(pLoc);
       gl.disableVertexAttribArray(nLoc);
       gl.disableVertexAttribArray(mLoc);
-      gl.disable(gl.BLEND);
     }
   }
 }
