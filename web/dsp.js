@@ -54,10 +54,10 @@ export const ROOM_PRESETS = [
     predelayMs: 11, density: 0.96, erGain: 0.56,
     tapsMs: [15.1, 16.9, 22.4, 30.4, 38.2, 46.5, 60.8],
     resonantModes: [
-      { f: 117, amp: 0.14, rt: 3.8 },
-      { f: 121, amp: 0.12, rt: 3.5 },
-      { f: 234, amp: 0.07, rt: 2.5 },
-      { f: 438, amp: 0.04, rt: 1.8 }
+      { f: 117, amp: 0.028, rt: 3.6 },
+      { f: 121, amp: 0.022, rt: 3.3 },
+      { f: 234, amp: 0.014, rt: 2.4 },
+      { f: 438, amp: 0.008, rt: 1.7 }
     ],
     seed: 777
   },
@@ -527,10 +527,12 @@ export const AcousticDSP = (() => {
     }
 
     if (wetOnly) {
-      let energy = 0;
-      for (let i = 0; i < maxLen; i++) energy += outL[i] * outL[i] + outR[i] * outR[i];
-      const rmsNorm = 0.24 / Math.max(0.12, Math.sqrt(energy / Math.max(1, maxLen)));
-      const gain = Math.max(0.22, Math.min(1.35, rmsNorm));
+      // Total L2 energy normalization prevents long tails & resonant modes from clipping
+      let totalE = 0;
+      for (let i = 0; i < maxLen; i++) totalE += outL[i] * outL[i] + outR[i] * outR[i];
+      const l2 = Math.sqrt(totalE * 0.5);
+      const targetL2 = 0.42;
+      const gain = Math.min(1.15, targetL2 / Math.max(1e-4, l2));
       for (let i = 0; i < maxLen; i++) { outL[i] *= gain; outR[i] *= gain; }
     }
 

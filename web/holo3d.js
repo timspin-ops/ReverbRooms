@@ -103,6 +103,9 @@ uniform float uPulseAge;
 uniform float uPulseAmp;
 uniform float uRT60;
 uniform float uFloorY;
+uniform float uWallReflect;
+uniform float uDamping;
+uniform vec3 uModeParams; // x: warmthBR, y: modeOrder, z: envelopment
 uniform vec4 uAudio; // bass, mid, high, rms
 
 varying vec3 vWorldPos;
@@ -112,11 +115,12 @@ varying float vHeight;
 varying float vShock;
 
 float evalField(vec2 p) {
-  float k = 15.0 + uAudio.z * 11.0;
-  float spd = 5.2 + uAudio.y * 3.0;
+  float k = (11.0 + uModeParams.y * 3.2 + uAudio.z * 9.0) * (1.0 - uDamping * 0.32);
+  float spd = 4.8 + uAudio.y * 2.8;
+  float wr = clamp(uWallReflect, 0.12, 0.92);
   float f = 0.0;
 
-  // Direct + 4 coherent image-source wall reflections
+  // Direct + 4 coherent image-source wall reflections weighted by real wall reflectivity
   vec2 s0 = uSource;
   vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
   vec2 s2 = vec2( 2.0 * uHalfSize.x - uSource.x, uSource.y);
@@ -124,23 +128,25 @@ float evalField(vec2 p) {
   vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
 
   f += sin(length(p - s0) * k - uTime * spd) / (1.0 + length(p - s0) * 1.1);
-  f += sin(length(p - s1) * k - uTime * spd) * 0.55 / (1.0 + length(p - s1) * 1.1);
-  f += sin(length(p - s2) * k - uTime * spd) * 0.55 / (1.0 + length(p - s2) * 1.1);
-  f += sin(length(p - s3) * k - uTime * spd) * 0.55 / (1.0 + length(p - s3) * 1.1);
-  f += sin(length(p - s4) * k - uTime * spd) * 0.55 / (1.0 + length(p - s4) * 1.1);
+  f += sin(length(p - s1) * k - uTime * spd) * wr / (1.0 + length(p - s1) * 1.1);
+  f += sin(length(p - s2) * k - uTime * spd) * wr / (1.0 + length(p - s2) * 1.1);
+  f += sin(length(p - s3) * k - uTime * spd) * wr / (1.0 + length(p - s3) * 1.1);
+  f += sin(length(p - s4) * k - uTime * spd) * wr / (1.0 + length(p - s4) * 1.1);
 
-  // Room eigenmodes (standing waves) driven by bass
+  // Room eigenmodes (standing waves) scaled by room's actual Bass Warmth & Modal Order
   vec2 np = (p + uHalfSize) / (2.0 * uHalfSize);
-  float mode = cos(2.0 * 3.14159 * np.x) * cos(2.0 * 3.14159 * np.y);
-  f += mode * (0.28 + uAudio.x * 1.35);
+  float mOrd = max(1.0, floor(uModeParams.y + 0.5));
+  float mode = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y);
+  f += mode * (0.18 + uModeParams.z * 0.45 + uAudio.x * 1.25) * uModeParams.x;
 
-  return f * (0.048 + uAudio.w * 0.085);
+  return f * (0.042 + uAudio.w * 0.085);
 }
 
 float evalShock(vec2 p) {
   if (uPulseAmp < 0.01 || uPulseAge < 0.0) return 0.0;
   float r = uPulseAge * 3.4;
-  float dec = exp(-uPulseAge / max(0.4, uRT60 * 0.65)) * uPulseAmp;
+  float dec = exp(-uPulseAge / max(0.35, uRT60 * 0.65)) * uPulseAmp;
+  float wr = clamp(uWallReflect, 0.12, 0.92);
   float w = 0.0;
   vec2 s0 = uSource;
   vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
@@ -149,10 +155,10 @@ float evalShock(vec2 p) {
   vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
 
   float d0 = (length(p - s0) - r) / 0.14; w += exp(-d0 * d0) * 1.25;
-  float d1 = (length(p - s1) - r) / 0.18; w += exp(-d1 * d1) * 0.72;
-  float d2 = (length(p - s2) - r) / 0.18; w += exp(-d2 * d2) * 0.72;
-  float d3 = (length(p - s3) - r) / 0.18; w += exp(-d3 * d3) * 0.72;
-  float d4 = (length(p - s4) - r) / 0.18; w += exp(-d4 * d4) * 0.72;
+  float d1 = (length(p - s1) - r) / 0.18; w += exp(-d1 * d1) * wr;
+  float d2 = (length(p - s2) - r) / 0.18; w += exp(-d2 * d2) * wr;
+  float d3 = (length(p - s3) - r) / 0.18; w += exp(-d3 * d3) * wr;
+  float d4 = (length(p - s4) - r) / 0.18; w += exp(-d4 * d4) * wr;
   return w * dec;
 }
 
@@ -298,6 +304,9 @@ export class HoloAcousticEngine {
     this.listenerXZ = [0, 0.35];
     this.elevationBoost = 0.35;
     this.rt60 = 0.6;
+    this.wallReflect = 0.55;
+    this.damping = 0.18;
+    this.modeParams = [1.0, 2.0, 0.5];
     this.audio = [0, 0, 0, 0];
     this.pulseStart = -10;
     this.pulseAmp = 0;
@@ -512,6 +521,12 @@ export class HoloAcousticEngine {
     this.elevationBoost = Math.max(0.08, Math.min(0.92, hNorm));
   }
 
+  setModelParams({ wallReflect, damping, warmthBR, modeOrder, envelopment }) {
+    this.wallReflect = wallReflect ?? 0.55;
+    this.damping = damping ?? 0.18;
+    this.modeParams = [warmthBR ?? 1.0, modeOrder ?? 2.0, envelopment ?? 0.5];
+  }
+
   triggerPulse(strength = 1.0) {
     this.pulseStart = performance.now() / 1000;
     this.pulseAmp = Math.min(1.5, Math.max(0.6, strength));
@@ -582,6 +597,9 @@ export class HoloAcousticEngine {
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uPulseAmp'), activeAmp);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uRT60'), this.rt60);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uFloorY'), floorY);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uWallReflect'), this.wallReflect);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uDamping'), this.damping);
+      gl.uniform3fv(gl.getUniformLocation(this.waveProg, 'uModeParams'), this.modeParams);
       gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uAudio'), this.audio);
       gl.uniform3fv(gl.getUniformLocation(this.waveProg, 'uEye'), eye);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), 1.0);

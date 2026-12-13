@@ -168,7 +168,15 @@ async function ensureAudioGraph() {
     convolverNode.connect(wetGain);
     dryGain.connect(outAnalyser);
     wetGain.connect(outAnalyser);
-    outAnalyser.connect(audioCtx.destination);
+
+    const limiter = audioCtx.createDynamicsCompressor();
+    limiter.threshold.value = -2.5;
+    limiter.knee.value = 6.0;
+    limiter.ratio.value = 12.0;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.12;
+    outAnalyser.connect(limiter);
+    limiter.connect(audioCtx.destination);
 
     applyMixGains();
   }
@@ -183,8 +191,8 @@ async function ensureAudioGraph() {
 function applyMixGains() {
   if (!dryGain || !wetGain) return;
   const m = state.wetMix;
-  dryGain.gain.value = 1 - m * 0.68;
-  wetGain.gain.value = m * 1.15;
+  dryGain.gain.value = 1 - m * 0.62;
+  wetGain.gain.value = m * 0.95;
 }
 
 function syncConvolverIR() {
@@ -210,6 +218,22 @@ function syncConvolverIR() {
       state.decayScale, state.damping, state.stereoWidth, srcRate, false
     );
     holoEngine.setRoom(room, rawStereo.left, srcRate);
+
+    const p0 = room.positions[0];
+    const rt = (p0.rt60 || 0.6) * state.decayScale;
+    const wallReflect = Math.max(0.14, Math.min(0.92, (0.22 + Math.log10(1 + rt * 2.2) * 0.68) * (1 - state.damping * 0.45)));
+    let maxIdx = 12;
+    if (p0.spectrumDb && p0.spectrumDb.length) {
+      maxIdx = p0.spectrumDb.reduce((best, v, idx, arr) => (v > arr[best] ? idx : best), 0);
+    }
+    const modeOrder = 1.0 + (maxIdx / 63.0) * 3.0;
+    holoEngine.setModelParams({
+      wallReflect,
+      damping: state.damping,
+      warmthBR: p0.warmthBR || 1.0,
+      modeOrder,
+      envelopment: (p0.envelopment || 45) / 100
+    });
   }
 }
 
