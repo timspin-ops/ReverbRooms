@@ -418,3 +418,125 @@ export function drawLiveOutputMeter(canvas, freqBins, waveformBins, isActive, t)
   }
   ctx.restore();
 }
+
+const SPOT_COLORS = {
+  STD: '#eef3ff',
+  Near: '#33eba3',
+  Center: '#26e0f5',
+  'Back Wall': '#9e61fa',
+  Corner: '#faad38'
+};
+
+export function drawCaptureComparison(canvas, calibration, positions, mode = 'overlay') {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const padL = 34, padR = 12, padT = 22, padB = 24;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const bins = 64;
+
+  // Grid & dB labels
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.font = '500 10px ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  ctx.lineWidth = 1;
+
+  const isDelta = mode === 'delta';
+  const yLabels = isDelta ? ['+18', '+9', '0dB', '-9', '-18'] : ['0', '-20', '-40', '-60', '-80'];
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (i / 4) * plotH;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(padL + plotW, y);
+    ctx.stroke();
+    ctx.fillText(yLabels[i], padL - 5, y + 3.5);
+  }
+
+  // Frequency labels along bottom
+  ctx.textAlign = 'center';
+  [['60Hz', 0.06], ['250Hz', 0.28], ['1kHz', 0.52], ['4kHz', 0.76], ['16kHz', 0.96]].forEach(([lbl, frac]) => {
+    ctx.fillText(lbl, padL + frac * plotW, h - 6);
+  });
+
+  const stdSpec = calibration?.spectrumDb?.length ? calibration.spectrumDb : null;
+  const baseline = stdSpec || new Array(bins).fill(-24);
+
+  if (isDelta) {
+    // 0 dB STD reference line
+    const midY = padT + plotH * 0.5;
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(238,243,255,0.55)';
+    ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(padL + plotW, midY); ctx.stroke();
+    ctx.restore();
+
+    (positions || []).forEach((pos) => {
+      if (!pos.spectrumDb?.length) return;
+      const color = SPOT_COLORS[pos.name] || THEME.cyan;
+      const pts = pos.spectrumDb.map((db, i) => {
+        const x = padL + (i / (pos.spectrumDb.length - 1)) * plotW;
+        const delta = Math.max(-18, Math.min(18, db - (baseline[i] ?? -24)));
+        const y = midY - (delta / 18) * (plotH * 0.5);
+        return [x, y];
+      });
+
+      ctx.beginPath();
+      ctx.moveTo(padL, midY);
+      pts.forEach(([x, y]) => ctx.lineTo(x, y));
+      ctx.lineTo(padL + plotW, midY);
+      ctx.closePath();
+      ctx.fillStyle = `${color}1f`;
+      ctx.fill();
+
+      ctx.beginPath();
+      pts.forEach(([x, y], idx) => (idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    });
+  } else {
+    // Overlay: STD reference + each captured spot
+    if (stdSpec) {
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      stdSpec.forEach((db, i) => {
+        const x = padL + (i / (stdSpec.length - 1)) * plotW;
+        const y = padT + (1 - Math.max(0, Math.min(1, (db + 80) / 80))) * plotH;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = 'rgba(238,243,255,0.75)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    (positions || []).forEach((pos) => {
+      if (!pos.spectrumDb?.length) return;
+      const color = SPOT_COLORS[pos.name] || THEME.cyan;
+      ctx.beginPath();
+      pos.spectrumDb.forEach((db, i) => {
+        const x = padL + (i / (pos.spectrumDb.length - 1)) * plotW;
+        const y = padT + (1 - Math.max(0, Math.min(1, (db + 80) / 80))) * plotH;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.3;
+      ctx.stroke();
+    });
+  }
+
+  // Legend top right
+  const items = [];
+  if (stdSpec) items.push(['STD', SPOT_COLORS.STD]);
+  (positions || []).forEach((p) => items.push([p.name, SPOT_COLORS[p.name] || THEME.cyan]));
+  let lx = padL + 6;
+  ctx.textAlign = 'left';
+  ctx.font = '700 10px system-ui, sans-serif';
+  items.forEach(([name, color]) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(lx, 7, 10, 4);
+    ctx.fillText(name, lx + 14, 12);
+    lx += ctx.measureText(name).width + 26;
+  });
+}

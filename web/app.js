@@ -1,7 +1,7 @@
 import { AcousticDSP, ROOM_PRESETS } from './dsp.js';
 import {
-  drawWaveOrb, drawWaterfall3D, drawETCRadar,
-  drawFrequencyResonance, drawFloorplan, drawLiveOutputMeter
+  drawWaterfall3D, drawETCRadar, drawFrequencyResonance,
+  drawFloorplan, drawLiveOutputMeter, drawCaptureComparison
 } from './visualizers.js';
 import { HoloAcousticEngine } from './holo3d.js';
 
@@ -21,6 +21,7 @@ const state = {
   selectedSpot: PRESET_SPOTS[0],
   walkDelaySec: 5,
   captureMode: 'sweep', // 'sweep' | 'ping'
+  compareMode: 'overlay', // 'overlay' | 'delta'
   autoGain: true,
   countdownRemaining: 0,
   isRecording: false,
@@ -676,6 +677,42 @@ function renderUI() {
     ? `Captured spots: ${room.positions.map((p) => `${p.name} (${p.rt60.toFixed(2)}s)`).join(' · ')}`
     : 'No spots captured yet in this room.';
 
+  // STD vs. Placement comparison graph + delta metric cards
+  const cmpNote = el('cmp-ref-note');
+  if (cmpNote) {
+    cmpNote.textContent = state.calibration
+      ? `Baseline STD (${state.calibration.speakerName}) calibrated · Comparing room spots against STD.`
+      : 'No STD calibration yet (using flat 0 dB reference) — run Step 1 for hardware baseline.';
+  }
+  if (state.activeTab === 'capture' && el('capture-compare-canvas')) {
+    drawCaptureComparison(el('capture-compare-canvas'), state.calibration, room?.positions || [], state.compareMode);
+  }
+  const deltaGrid = el('spot-delta-cards');
+  if (deltaGrid) {
+    deltaGrid.innerHTML = '';
+    const bassAvg = (spec) => spec?.length ? spec.slice(0, 14).reduce((a, b) => a + b, 0) / 14 : -24;
+    const stdBass = state.calibration ? bassAvg(state.calibration.spectrumDb) : -24;
+    if (state.calibration) {
+      const c = document.createElement('div');
+      c.className = 'delta-card';
+      c.style.borderColor = 'rgba(238,243,255,0.45)';
+      c.innerHTML = `<strong>STD (Calibration)</strong><div class="mono-sm">Near-field speaker ref</div><div class="mono-sm">Bass Ref: ${stdBass.toFixed(1)} dB</div>`;
+      deltaGrid.appendChild(c);
+    }
+    (room?.positions || []).forEach((p) => {
+      const dBass = bassAvg(p.spectrumDb) - stdBass;
+      const echo1 = p.reflections?.[0] ? `${p.reflections[0].distanceMeters.toFixed(1)}m` : '—';
+      const c = document.createElement('div');
+      c.className = 'delta-card';
+      c.innerHTML = `
+        <strong>${p.name}</strong>
+        <div class="mono-sm">RT60 ${p.rt60.toFixed(2)}s · C50 ${p.clarityC50.toFixed(1)}dB</div>
+        <div class="mono-sm">Bass Δ vs STD: ${dBass >= 0 ? '+' : ''}${dBass.toFixed(1)} dB · 1st Echo ${echo1}</div>
+      `;
+      deltaGrid.appendChild(c);
+    });
+  }
+
   const pos = room?.positions?.[0];
   if (pos) {
     el('kpi-rt60').textContent = `${pos.rt60.toFixed(2)}s`;
@@ -856,6 +893,19 @@ function bindEvents() {
     el('sig-sweep').classList.remove('selected');
   };
   el('chk-auto-gain').onchange = (e) => { state.autoGain = e.target.checked; };
+
+  el('cmp-overlay').onclick = () => {
+    state.compareMode = 'overlay';
+    el('cmp-overlay').classList.add('selected');
+    el('cmp-delta').classList.remove('selected');
+    renderUI();
+  };
+  el('cmp-delta').onclick = () => {
+    state.compareMode = 'delta';
+    el('cmp-delta').classList.add('selected');
+    el('cmp-overlay').classList.remove('selected');
+    renderUI();
+  };
 
   el('btn-holo-pulse').onclick = () => {
     if (holoEngine) holoEngine.triggerPulse(1.4);

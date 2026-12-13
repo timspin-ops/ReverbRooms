@@ -105,7 +105,12 @@ uniform float uRT60;
 uniform float uFloorY;
 uniform float uWallReflect;
 uniform float uDamping;
+uniform float uWaveEnergy; // 0 when silent -> 1 during live audio/reverb tail
 uniform vec3 uModeParams; // x: warmthBR, y: modeOrder, z: envelopment
+uniform vec4 uEnv0;
+uniform vec4 uEnv1;
+uniform vec4 uEnv2;
+uniform vec4 uEnv3;
 uniform vec4 uAudio; // bass, mid, high, rms
 
 varying vec3 vWorldPos;
@@ -114,37 +119,61 @@ varying vec2 vXZ;
 varying float vHeight;
 varying float vShock;
 
+float envAt(int i) {
+  if (i == 0) return uEnv0.x; if (i == 1) return uEnv0.y; if (i == 2) return uEnv0.z; if (i == 3) return uEnv0.w;
+  if (i == 4) return uEnv1.x; if (i == 5) return uEnv1.y; if (i == 6) return uEnv1.z; if (i == 7) return uEnv1.w;
+  if (i == 8) return uEnv2.x; if (i == 9) return uEnv2.y; if (i == 10) return uEnv2.z; if (i == 11) return uEnv2.w;
+  if (i == 12) return uEnv3.x; if (i == 13) return uEnv3.y; if (i == 14) return uEnv3.z;
+  return uEnv3.w;
+}
+
+float sampleEnv(float xNorm) {
+  float f = clamp(xNorm, 0.0, 1.0) * 15.0;
+  int i0 = int(floor(f));
+  int i1 = i0 < 15 ? i0 + 1 : 15;
+  return mix(envAt(i0), envAt(i1), fract(f));
+}
+
 float evalField(vec2 p) {
-  float k = (11.0 + uModeParams.y * 3.2 + uAudio.z * 9.0) * (1.0 - uDamping * 0.32);
-  float spd = 4.8 + uAudio.y * 2.8;
+  vec2 np = (p + uHalfSize) / (2.0 * uHalfSize);
+  float env = sampleEnv(np.x);
+  float k = (11.0 + uModeParams.y * 3.0 + uAudio.z * 8.0) * (1.0 - uDamping * 0.32);
+  float spd = 5.4 + uAudio.y * 2.4;
   float wr = clamp(uWallReflect, 0.12, 0.92);
+
+  // Calm glassy rest state when silent; wakes up in lockstep with live sound & room IR envelope
+  float active = clamp(uWaveEnergy, 0.0, 1.25);
   float f = 0.0;
 
-  // Direct + 4 coherent image-source wall reflections weighted by real wall reflectivity
-  vec2 s0 = uSource;
-  vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
-  vec2 s2 = vec2( 2.0 * uHalfSize.x - uSource.x, uSource.y);
-  vec2 s3 = vec2(uSource.x, -2.0 * uHalfSize.y - uSource.y);
-  vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
+  if (active > 0.005) {
+    vec2 s0 = uSource;
+    vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
+    vec2 s2 = vec2( 2.0 * uHalfSize.x - uSource.x, uSource.y);
+    vec2 s3 = vec2(uSource.x, -2.0 * uHalfSize.y - uSource.y);
+    vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
 
-  f += sin(length(p - s0) * k - uTime * spd) / (1.0 + length(p - s0) * 1.1);
-  f += sin(length(p - s1) * k - uTime * spd) * wr / (1.0 + length(p - s1) * 1.1);
-  f += sin(length(p - s2) * k - uTime * spd) * wr / (1.0 + length(p - s2) * 1.1);
-  f += sin(length(p - s3) * k - uTime * spd) * wr / (1.0 + length(p - s3) * 1.1);
-  f += sin(length(p - s4) * k - uTime * spd) * wr / (1.0 + length(p - s4) * 1.1);
+    f += sin(length(p - s0) * k - uTime * spd) / (1.0 + length(p - s0) * 1.0);
+    f += sin(length(p - s1) * k - uTime * spd) * wr / (1.0 + length(p - s1) * 1.0);
+    f += sin(length(p - s2) * k - uTime * spd) * wr / (1.0 + length(p - s2) * 1.0);
+    f += sin(length(p - s3) * k - uTime * spd) * wr / (1.0 + length(p - s3) * 1.0);
+    f += sin(length(p - s4) * k - uTime * spd) * wr / (1.0 + length(p - s4) * 1.0);
 
-  // Room eigenmodes (standing waves) scaled by room's actual Bass Warmth & Modal Order
-  vec2 np = (p + uHalfSize) / (2.0 * uHalfSize);
-  float mOrd = max(1.0, floor(uModeParams.y + 0.5));
-  float mode = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y);
-  f += mode * (0.18 + uModeParams.z * 0.45 + uAudio.x * 1.25) * uModeParams.x;
+    float mOrd = max(1.0, floor(uModeParams.y + 0.5));
+    float mode = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y);
+    f += mode * (0.22 + uModeParams.z * 0.45 + uAudio.x * 1.1) * uModeParams.x;
+    f *= (0.28 + env * 1.15) * active * 0.095;
+  } else {
+    // Subtle etched room eigenmode contour when silent
+    float mOrd = max(1.0, floor(uModeParams.y + 0.5));
+    f = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y) * 0.005;
+  }
 
-  return f * (0.042 + uAudio.w * 0.085);
+  return f;
 }
 
 float evalShock(vec2 p) {
   if (uPulseAmp < 0.01 || uPulseAge < 0.0) return 0.0;
-  float r = uPulseAge * 3.4;
+  float r = uPulseAge * 3.2;
   float dec = exp(-uPulseAge / max(0.35, uRT60 * 0.65)) * uPulseAmp;
   float wr = clamp(uWallReflect, 0.12, 0.92);
   float w = 0.0;
@@ -300,13 +329,17 @@ export class HoloAcousticEngine {
     this.lastPushMs = 0;
 
     this.roomHalf = [1.65, 1.55];
-    this.sourceXZ = [0, -0.95];
-    this.listenerXZ = [0, 0.35];
+    this.sourceXZ = [-1.15, 0.0];
+    this.listenerXZ = [0.25, 0.0];
     this.elevationBoost = 0.35;
     this.rt60 = 0.6;
     this.wallReflect = 0.55;
     this.damping = 0.18;
     this.modeParams = [1.0, 2.0, 0.5];
+    this.irEnv = new Float32Array(16).fill(0.5);
+    this.liveEnv = new Float32Array(16);
+    this.waveEnergy = 0.0;
+    this.lastRenderTime = 0;
     this.audio = [0, 0, 0, 0];
     this.pulseStart = -10;
     this.pulseAmp = 0;
@@ -508,12 +541,26 @@ export class HoloAcousticEngine {
     this.rt60 = rt;
     const scale = Math.max(1.05, Math.min(1.75, 1.0 + Math.log10(1 + rt * 1.4) * 0.72));
     this.roomHalf = [1.45 * scale, 1.35 * scale];
-    this.sourceXZ = [(room.speakerX * 2 - 1) * this.roomHalf[0] * 0.85, (room.speakerY * 2 - 1) * this.roomHalf[1] * 0.85];
-    this.listenerXZ = [(room.listenerX * 2 - 1) * this.roomHalf[0] * 0.85, (room.listenerY * 2 - 1) * this.roomHalf[1] * 0.85];
+    // Align Source -> Back Wall propagation along +X (matching Spectrogram's t=0 -> tail axis!)
+    this.sourceXZ = [(room.speakerY * 2 - 1) * this.roomHalf[0] * 0.85, (room.speakerX * 2 - 1) * this.roomHalf[1] * 0.85];
+    this.listenerXZ = [(room.listenerY * 2 - 1) * this.roomHalf[0] * 0.85, (room.listenerX * 2 - 1) * this.roomHalf[1] * 0.85];
+
+    if (room.positions?.[0]?.etcEnvelope) {
+      this.setIREnvelope(room.positions[0].etcEnvelope);
+    }
 
     const ir = irLeft || room.positions?.[0]?.irLeft || room.positions?.[0]?.irSamples;
     if (ir && ir.length) {
       this.buildSpectrogramMesh(ir, room.sampleRate || sampleRate);
+    }
+  }
+
+  setIREnvelope(etcDb) {
+    if (!etcDb || !etcDb.length) return;
+    for (let i = 0; i < 16; i++) {
+      const idx = Math.min(etcDb.length - 1, Math.floor((i / 15) * (etcDb.length - 1)));
+      const db = etcDb[idx];
+      this.irEnv[i] = Math.max(0.02, Math.min(1.0, (db + 72) / 72));
     }
   }
 
@@ -530,6 +577,7 @@ export class HoloAcousticEngine {
   triggerPulse(strength = 1.0) {
     this.pulseStart = performance.now() / 1000;
     this.pulseAmp = Math.min(1.5, Math.max(0.6, strength));
+    this.waveEnergy = Math.max(this.waveEnergy, Math.min(1.1, strength * 0.95));
   }
 
   updateAudio(bass, mid, high, rms) {
@@ -577,6 +625,31 @@ export class HoloAcousticEngine {
     const activeAmp = pulseAge < 4.5 ? this.pulseAmp : 0.0;
     const scanFrac = pulseAge >= 0 && pulseAge < 2.2 ? pulseAge / 1.8 : -1.0;
 
+    // Sync wave energy envelope with live audio + room RT60 decay (calm when silent)
+    const dt = this.lastRenderTime > 0 ? Math.min(0.1, Math.max(0.001, nowSec - this.lastRenderTime)) : 0.016;
+    this.lastRenderTime = nowSec;
+    const liveRms = Math.min(1.2, this.audio[3] * 1.4);
+    if (liveRms > this.waveEnergy) {
+      this.waveEnergy = this.waveEnergy * 0.4 + liveRms * 0.6;
+    } else {
+      const decay = Math.exp(-dt / Math.max(0.25, this.rt60 * 0.55));
+      this.waveEnergy = Math.max(liveRms, this.waveEnergy * decay);
+    }
+    if (this.waveEnergy < 0.006) this.waveEnergy = 0.0;
+
+    // Derive unified 16-bin spatial envelope from live spectrogram + room IR envelope
+    for (let i = 0; i < 16; i++) {
+      const tIdx = Math.min(this.T - 1, Math.floor((i / 15) * (this.T - 1)));
+      let slicePeak = 0;
+      const rowOff = tIdx * this.F;
+      for (let f = 0; f < this.F; f += 4) {
+        if (this.liveGrid[rowOff + f] > slicePeak) slicePeak = this.liveGrid[rowOff + f];
+      }
+      this.liveEnv[i] = this.spectroSource === 'ir'
+        ? this.irEnv[i]
+        : Math.min(1.0, this.irEnv[i] * 0.35 + slicePeak * 0.85);
+    }
+
     // 1. Render Wave Interference Surface (in Hybrid or Interference mode)
     if (this.viewMode === 'hybrid' || this.viewMode === 'interference') {
       const floorY = this.viewMode === 'hybrid' ? -0.34 : -0.12;
@@ -599,7 +672,12 @@ export class HoloAcousticEngine {
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uFloorY'), floorY);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uWallReflect'), this.wallReflect);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uDamping'), this.damping);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uWaveEnergy'), this.waveEnergy);
       gl.uniform3fv(gl.getUniformLocation(this.waveProg, 'uModeParams'), this.modeParams);
+      gl.uniform4f(gl.getUniformLocation(this.waveProg, 'uEnv0'), this.liveEnv[0], this.liveEnv[1], this.liveEnv[2], this.liveEnv[3]);
+      gl.uniform4f(gl.getUniformLocation(this.waveProg, 'uEnv1'), this.liveEnv[4], this.liveEnv[5], this.liveEnv[6], this.liveEnv[7]);
+      gl.uniform4f(gl.getUniformLocation(this.waveProg, 'uEnv2'), this.liveEnv[8], this.liveEnv[9], this.liveEnv[10], this.liveEnv[11]);
+      gl.uniform4f(gl.getUniformLocation(this.waveProg, 'uEnv3'), this.liveEnv[12], this.liveEnv[13], this.liveEnv[14], this.liveEnv[15]);
       gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uAudio'), this.audio);
       gl.uniform3fv(gl.getUniformLocation(this.waveProg, 'uEye'), eye);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), 1.0);
