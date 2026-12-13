@@ -106,20 +106,76 @@ const getRoomDims = (room) => ({
   h: Math.max(1.5, Number(room?.dims?.h) || 2.6)
 });
 
-function syncStandingModeOverlay(room = getSelectedRoom()) {
-  if (!holoEngine) return;
-  const modes = AcousticDSP.computeRoomModes(getRoomDims(room));
-  let best = modes[0] || { nx: 1, ny: 0 };
+function ensureModelModes(room = getSelectedRoom()) {
+  const pos = room?.positions?.[0];
+  if (!pos) return [];
+  const modeKey = `${room.id}:${room.positions.length}:${(pos.rt60 || 0).toFixed(2)}`;
+  if (state.detectedModesKey !== modeKey) {
+    state.detectedModesKey = modeKey;
+    const ir = pos.irLeft || pos.irSamples || [];
+    state.detectedModes = AcousticDSP.detectRoomResonances(ir, room.sampleRate || 48000, 5);
+    if (state.detectedModes.length && !state.resRunning) {
+      state.resFreqHz = Math.max(35, Math.min(450, Math.round(state.detectedModes[0].freq)));
+      if (el('sl-res-freq')) el('sl-res-freq').value = String(state.resFreqHz);
+      if (el('val-res-freq')) el('val-res-freq').textContent = `${state.resFreqHz}Hz`;
+    }
+  }
+  return state.detectedModes;
+}
+
+function computeModelOverlayData(room = getSelectedRoom()) {
+  const modes = ensureModelModes(room);
+  const dims = getRoomDims(room);
+  const pos0 = room?.positions?.[0];
+  const rt = (pos0?.rt60 || 0.6) * state.decayScale;
+  const wallReflect = Math.max(0.03, Math.min(0.92, (Math.max(0, Math.log10(1 + rt * 1.8) - 0.14) * 0.85) * (1 - state.damping * 0.45)));
+
+  const f = state.resFreqHz || modes[0]?.freq || 110;
+  let nearestMode = modes[0] || { prominenceDb: 2.0 };
   let bestDiff = Infinity;
   for (const m of modes) {
-    const d = Math.abs(m.freq - state.resFreqHz);
-    if (d < bestDiff) { bestDiff = d; best = m; }
+    const d = Math.abs(m.freq - f);
+    if (d < bestDiff) { bestDiff = d; nearestMode = m; }
   }
-  const standingMode = best.ny === 0 && best.nx === 0 ? [1, 1] : [Math.max(1, best.nx), Math.max(0, best.ny)];
+  const promDb = nearestMode.prominenceDb ?? 2.0;
+  const topPromDb = modes[0]?.prominenceDb ?? promDb;
+
+  // Map the MODEL's measured resonant frequency onto the room's physical wavelength
+  const nx = Math.max(1, Math.min(6, Math.round((2 * dims.l * f) / 343)));
+  const ny = Math.max(1, Math.min(5, Math.round((2 * dims.w * f) / 343)));
+  const standingStrength = Math.max(0.05, Math.min(1.0, (promDb / 10) * (0.25 + wallReflect * 0.95)));
+  const resStrength = Math.max(0.04, Math.min(1.0, (topPromDb / 10) * 0.65 + wallReflect * 0.45));
+
+  const resSpots = [];
+  for (let i = 0; i < 4; i++) {
+    const sp = room?.positions?.[i];
+    if (!sp || !sp.spectrumDb?.length) {
+      resSpots.push([0.5, 0.5, 0, 0]);
+      continue;
+    }
+    const bassAvg = sp.spectrumDb.slice(0, 13).reduce((a, b) => a + b, 0) / 13;
+    const midAvg = sp.spectrumDb.slice(16, 37).reduce((a, b) => a + b, 0) / 21;
+    const bassExcess = Math.max(0, (bassAvg - midAvg + 4) / 16);
+    const rtFactor = Math.max(0.25, Math.min(1.0, (sp.rt60 || 0.4) / 1.5));
+    const spotStrength = Math.max(0.05, Math.min(1.0, bassExcess * rtFactor));
+    const sx = Math.max(0.05, Math.min(0.95, 0.5 + ((sp.y ?? 0.5) - 0.5) * 0.85));
+    const sy = Math.max(0.05, Math.min(0.95, 0.5 + ((sp.x ?? 0.5) - 0.5) * 0.85));
+    resSpots.push([sx, sy, spotStrength, 1.0]);
+  }
+
+  return { nx, ny, standingStrength, resStrength, resSpots, modes };
+}
+
+function syncStandingModeOverlay(room = getSelectedRoom()) {
+  if (!holoEngine) return;
+  const ov = computeModelOverlayData(room);
   holoEngine.setOverlayFlags({
     showResonances: state.showResonances,
     showStandingWaves: state.showStandingWaves,
-    standingMode
+    standingMode: [ov.nx, ov.ny],
+    standingStrength: ov.standingStrength,
+    resStrength: ov.resStrength,
+    resSpots: ov.resSpots
   });
 }
 
@@ -902,16 +958,8 @@ function renderUI() {
       drawLiveAbsorptionHistory(el('absorption-canvas'), state.absorptionHistory);
     }
 
-    // Detected resonant standing-wave modes (35..450 Hz)
-    const modeKey = `${room.id}:${room.positions.length}:${pos.rt60.toFixed(2)}`;
-    if (state.detectedModesKey !== modeKey) {
-      state.detectedModesKey = modeKey;
-      const ir = pos.irLeft || pos.irSamples || [];
-      state.detectedModes = AcousticDSP.detectRoomResonances(ir, room.sampleRate || 48000, 5);
-      if (state.detectedModes.length && !state.resRunning) {
-        updateResonanceFrequency(state.detectedModes[0].freq);
-      }
-    }
+    // Detected resonant standing-wave modes (35..450 Hz) directly from room IR model
+    ensureModelModes(room);
     const modeWrap = el('res-mode-chips');
     if (modeWrap) {
       modeWrap.innerHTML = '';
@@ -977,17 +1025,19 @@ function renderUI() {
     if (el('dim-l') && document.activeElement !== el('dim-l')) el('dim-l').value = dims.l.toFixed(1);
     if (el('dim-w') && document.activeElement !== el('dim-w')) el('dim-w').value = dims.w.toFixed(1);
     if (el('dim-h') && document.activeElement !== el('dim-h')) el('dim-h').value = dims.h.toFixed(1);
-    const modes = AcousticDSP.computeRoomModes(dims);
-    if (el('dim-modes-hint') && modes.length >= 2) {
-      el('dim-modes-hint').textContent = `Modes: ${modes[0].freq} / ${modes[1].freq} / ${modes[2]?.freq || '—'} Hz`;
+    const modelModes = ensureModelModes(room);
+    if (el('dim-modes-hint')) {
+      el('dim-modes-hint').textContent = modelModes.length
+        ? `Model peaks: ${modelModes.slice(0, 3).map((m) => m.freq).join(' / ')} Hz`
+        : 'Model peaks: —';
     }
     const qModes = el('standing-quick-modes');
     if (qModes) {
       qModes.innerHTML = '';
-      modes.slice(0, 4).forEach((m) => {
+      modelModes.slice(0, 4).forEach((m) => {
         const mb = document.createElement('button');
         mb.className = `chip${Math.abs(state.resFreqHz - m.freq) <= 4 ? ' selected' : ''}`;
-        mb.textContent = `${m.freq}Hz (${m.nx},${m.ny},${m.nz})`;
+        mb.textContent = `${m.freq}Hz (+${m.prominenceDb}dB)`;
         mb.onclick = () => {
           updateResonanceFrequency(m.freq);
           renderUI();
@@ -1339,7 +1389,8 @@ function startAnimationLoop() {
     if (state.activeTab === 'dynamics') {
       if (el('standing-wave-canvas')) {
         const room = getSelectedRoom();
-        drawStandingWaveMap(el('standing-wave-canvas'), state.resFreqHz, getRoomDims(room), t);
+        const ov = computeModelOverlayData(room);
+        drawStandingWaveMap(el('standing-wave-canvas'), state.resFreqHz, getRoomDims(room), t, ov.standingStrength);
       }
       if (state.resRunning && resAnalyser && resFreqFloat && audioCtx) {
         const nowMs = performance.now();

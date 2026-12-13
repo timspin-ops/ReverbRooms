@@ -113,6 +113,7 @@ uniform vec4 uEnv2;
 uniform vec4 uEnv3;
 uniform vec4 uAudio; // bass, mid, high, rms
 uniform float uShowStanding;
+uniform float uStandingStrength;
 uniform vec2 uStandingMode;
 
 varying vec3 vWorldPos;
@@ -172,7 +173,7 @@ float evalField(vec2 p) {
     f += mode * (0.12 + wr * 0.95) * (0.22 + uModeParams.z * 0.45 + uAudio.x * 1.1) * uModeParams.x;
     f *= (0.18 + env * 1.15) * active * 0.095;
   } else if (uShowStanding > 0.5) {
-    f = cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y) * 0.032 * sin(uTime * 3.2);
+    f = cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y) * (0.008 + 0.032 * clamp(uStandingStrength, 0.0, 1.0)) * sin(uTime * 3.2);
   } else {
     // Subtle etched room eigenmode contour when silent
     float mOrd = max(1.0, floor(uModeParams.y + 0.5));
@@ -233,7 +234,13 @@ uniform vec2 uListener;
 uniform float uAlpha;
 uniform float uShowResonance;
 uniform float uShowStanding;
+uniform float uStandingStrength;
+uniform float uResStrength;
 uniform vec2 uStandingMode;
+uniform vec4 uResSpot0;
+uniform vec4 uResSpot1;
+uniform vec4 uResSpot2;
+uniform vec4 uResSpot3;
 
 varying vec3 vWorldPos;
 varying vec3 vNorm;
@@ -265,14 +272,21 @@ void main() {
   if (uShowStanding > 0.5) {
     float pStand = abs(cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y));
     vec3 stCol = mix(vec3(0.08, 0.06, 0.24), vec3(0.98, 0.72, 0.20), smoothstep(0.18, 0.92, pStand));
-    col = mix(col, stCol, 0.62);
+    float stAlpha = clamp(0.18 + clamp(uStandingStrength, 0.0, 1.0) * 0.62, 0.15, 0.78);
+    col = mix(col, stCol, stAlpha);
   }
   if (uShowResonance > 0.5) {
     vec2 wallDist = min(np, 1.0 - np);
     float wallGlow = exp(-min(wallDist.x, wallDist.y) * 9.0);
     float cornerGlow = exp(-(wallDist.x * wallDist.x + wallDist.y * wallDist.y) * 26.0);
-    float resHot = clamp(cornerGlow * 1.05 + wallGlow * 0.42, 0.0, 1.0);
-    col = mix(col, vec3(0.98, 0.36, 0.48), resHot * 0.68);
+    float boundaryHot = clamp(cornerGlow * 1.05 + wallGlow * 0.42, 0.0, 1.0) * clamp(uResStrength, 0.0, 1.0);
+    float spotHot = 0.0;
+    if (uResSpot0.w > 0.5) { float d0 = length(np - uResSpot0.xy); spotHot += exp(-d0 * d0 * 24.0) * uResSpot0.z; }
+    if (uResSpot1.w > 0.5) { float d1 = length(np - uResSpot1.xy); spotHot += exp(-d1 * d1 * 24.0) * uResSpot1.z; }
+    if (uResSpot2.w > 0.5) { float d2 = length(np - uResSpot2.xy); spotHot += exp(-d2 * d2 * 24.0) * uResSpot2.z; }
+    if (uResSpot3.w > 0.5) { float d3 = length(np - uResSpot3.xy); spotHot += exp(-d3 * d3 * 24.0) * uResSpot3.z; }
+    float resHot = clamp(boundaryHot * 0.75 + spotHot * 0.95, 0.0, 1.0);
+    col = mix(col, vec3(0.98, 0.36, 0.48), resHot * 0.72);
   }
 
   // Subtle cymatic contour rings
@@ -375,6 +389,14 @@ export class HoloAcousticEngine {
     this.showResonance = false;
     this.showStanding = false;
     this.standingMode = [1, 1];
+    this.standingStrength = 0.35;
+    this.resStrength = 0.35;
+    this.resSpots = [
+      [0.5, 0.5, 0, 0],
+      [0.5, 0.5, 0, 0],
+      [0.5, 0.5, 0, 0],
+      [0.5, 0.5, 0, 0]
+    ];
 
     if (!this.gl) return;
     this.initGL();
@@ -609,11 +631,18 @@ export class HoloAcousticEngine {
     this.modeParams = [warmthBR ?? 1.0, modeOrder ?? 2.0, envelopment ?? 0.5];
   }
 
-  setOverlayFlags({ showResonances, showStandingWaves, standingMode }) {
+  setOverlayFlags({ showResonances, showStandingWaves, standingMode, standingStrength, resStrength, resSpots }) {
     if (showResonances !== undefined) this.showResonance = !!showResonances;
     if (showStandingWaves !== undefined) this.showStanding = !!showStandingWaves;
     if (standingMode && standingMode.length === 2) {
       this.standingMode = [Math.max(1, standingMode[0]), Math.max(0, standingMode[1])];
+    }
+    if (standingStrength !== undefined) this.standingStrength = Math.max(0, Math.min(1, standingStrength));
+    if (resStrength !== undefined) this.resStrength = Math.max(0, Math.min(1, resStrength));
+    if (Array.isArray(resSpots)) {
+      for (let i = 0; i < 4; i++) {
+        this.resSpots[i] = resSpots[i] && resSpots[i].length === 4 ? resSpots[i] : [0.5, 0.5, 0, 0];
+      }
     }
   }
 
@@ -727,7 +756,13 @@ export class HoloAcousticEngine {
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), 1.0);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uShowResonance'), this.showResonance ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uShowStanding'), this.showStanding ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uStandingStrength'), this.standingStrength);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uResStrength'), this.resStrength);
       gl.uniform2fv(gl.getUniformLocation(this.waveProg, 'uStandingMode'), this.standingMode);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uResSpot0'), this.resSpots[0]);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uResSpot1'), this.resSpots[1]);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uResSpot2'), this.resSpots[2]);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uResSpot3'), this.resSpots[3]);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.waveIdxBuf);
       gl.drawElements(gl.TRIANGLES, this.waveIdxCount, gl.UNSIGNED_SHORT, 0);
