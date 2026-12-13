@@ -35,7 +35,7 @@ const state = {
   speakerSafeMode: true,
   isPlayingAudio: false,
   outputLevel: 0,
-  activeTab: 'capture'
+  activeTab: 'live'
 };
 
 let audioCtx = null;
@@ -182,19 +182,20 @@ function applyMixGains() {
 }
 
 function syncConvolverIR() {
-  if (!audioCtx || !convolverNode) return;
   const room = getSelectedRoom();
   if (!room || !room.positions.length) return;
-  const sr = room.sampleRate || audioCtx.sampleRate;
+  const sr = room.sampleRate || (audioCtx ? audioCtx.sampleRate : 48000);
   const stereo = AcousticDSP.interpolateStereoIR(
     room.positions, room.listenerX, room.listenerY,
     state.decayScale, state.damping, state.stereoWidth, sr
   );
-  const buf = audioCtx.createBuffer(2, stereo.left.length, sr);
-  buf.copyToChannel(stereo.left, 0);
-  buf.copyToChannel(stereo.right, 1);
-  convolverNode.buffer = buf;
-  if (holoEngine) holoEngine.setRoom(room);
+  if (audioCtx && convolverNode) {
+    const buf = audioCtx.createBuffer(2, stereo.left.length, sr);
+    buf.copyToChannel(stereo.left, 0);
+    buf.copyToChannel(stereo.right, 1);
+    convolverNode.buffer = buf;
+  }
+  if (holoEngine) holoEngine.setRoom(room, stereo.left, sr);
 }
 
 async function refreshMicList() {
@@ -621,18 +622,17 @@ function renderUI() {
         state.selectedRoomId = r.id;
         saveStore();
         syncConvolverIR();
-        if (holoEngine) { holoEngine.setRoom(r); holoEngine.triggerPulse(1.0); }
+        if (holoEngine) holoEngine.triggerPulse(1.0);
         renderUI();
       };
       qChips.appendChild(btn);
     });
   }
-  if (holoEngine && room) {
-    holoEngine.setRoom(room);
+  if (room) {
     const avgRT = room.positions?.length
       ? (room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length).toFixed(2)
       : '0.00';
-    el('holo-telemetry').textContent = `12,500 PTS · RT60 ${avgRT}s · 6-WALL RAYS`;
+    el('holo-telemetry').textContent = `72×64 STFT · 96×96 WAVE · RT60 ${avgRT}s`;
   }
 
   // Rooms list
@@ -723,24 +723,20 @@ function bindEvents() {
     if (holoEngine) holoEngine.setListenerHeight(v);
   };
 
-  // 3D Holo Layer Toggles & Actions
-  const bindLayerBtn = (id, key) => {
+  // 3D View Mode Toggles & Actions
+  const viewIds = { 'view-hybrid': 'hybrid', 'view-spectro': 'spectrogram', 'view-wave': 'interference' };
+  Object.entries(viewIds).forEach(([id, mode]) => {
     el(id).onclick = () => {
       if (!holoEngine) return;
-      if (key === 'orbit') {
-        holoEngine.autoOrbit = !holoEngine.autoOrbit;
-        el(id).classList.toggle('selected', holoEngine.autoOrbit);
-        return;
-      }
-      holoEngine.layers[key] = !holoEngine.layers[key];
-      el(id).classList.toggle('selected', holoEngine.layers[key]);
+      holoEngine.setViewMode(mode);
+      Object.keys(viewIds).forEach((k) => el(k).classList.toggle('selected', k === id));
     };
+  });
+  el('layer-orbit').onclick = () => {
+    if (!holoEngine) return;
+    holoEngine.autoOrbit = !holoEngine.autoOrbit;
+    el('layer-orbit').classList.toggle('selected', holoEngine.autoOrbit);
   };
-  bindLayerBtn('layer-cloud', 'cloud');
-  bindLayerBtn('layer-wave', 'wave');
-  bindLayerBtn('layer-rays', 'rays');
-  bindLayerBtn('layer-modes', 'modes');
-  bindLayerBtn('layer-orbit', 'orbit');
 
   el('btn-holo-pulse').onclick = () => {
     if (holoEngine) holoEngine.triggerPulse(1.4);
@@ -820,7 +816,7 @@ function startAnimationLoop() {
 
 loadStore();
 holoEngine = new HoloAcousticEngine(el('holo-canvas'));
-holoEngine.setRoom(getSelectedRoom());
+syncConvolverIR();
 bindEvents();
 refreshMicList();
 renderUI();

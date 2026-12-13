@@ -1,179 +1,258 @@
-// Zero-dependency WebGL 3D Holographic Acoustic Engine (GLSL ES 1.00)
+// Shaded WebGL 3D Spectrogram Terrain + Liquid Wave Interference Engine (GLSL ES 1.00)
+import { AcousticDSP } from './dsp.js';
 
-const POINT_VS = `
+const SPECTRO_VS = `
 precision highp float;
 attribute vec3 aPos;
-attribute float aKind; // 0 = volume, 1 = boundary, 2 = corner/modal, 3 = beacon
+attribute vec3 aNorm;
+attribute vec3 aMeta; // x: timeFrac, y: freqFrac, z: amp (0..1)
 
 uniform mat4 uMVP;
-uniform vec3 uRoomHalf;
-uniform vec3 uSource;
-uniform vec3 uListener;
+uniform float uAudioRms;
+uniform float uTime;
+
+varying vec3 vWorldPos;
+varying vec3 vNorm;
+varying vec3 vMeta;
+
+void main() {
+  // Gentle live audio breathing on peaks
+  float boost = 1.0 + uAudioRms * 0.28 * aMeta.z;
+  vec3 pos = vec3(aPos.x, aPos.y * boost, aPos.z);
+  vWorldPos = pos;
+  vNorm = normalize(aNorm);
+  vMeta = aMeta;
+  gl_Position = uMVP * vec4(pos, 1.0);
+}
+`;
+
+const SPECTRO_FS = `
+precision highp float;
+uniform vec3 uEye;
+uniform float uTime;
+uniform float uScanFrac;  // -1 when idle, 0..1 sweeping across time axis
+uniform float uAlpha;
+
+varying vec3 vWorldPos;
+varying vec3 vNorm;
+varying vec3 vMeta;
+
+vec3 thermalRamp(float v) {
+  vec3 c0 = vec3(0.05, 0.08, 0.22); // Deep indigo floor
+  vec3 c1 = vec3(0.11, 0.35, 0.85); // Sapphire
+  vec3 c2 = vec3(0.15, 0.88, 0.96); // Electric cyan
+  vec3 c3 = vec3(0.20, 0.94, 0.64); // Neon mint
+  vec3 c4 = vec3(0.98, 0.68, 0.20); // Amber
+  vec3 c5 = vec3(1.00, 0.32, 0.62); // Hot magenta peak
+  if (v < 0.20) return mix(c0, c1, v / 0.20);
+  if (v < 0.42) return mix(c1, c2, (v - 0.20) / 0.22);
+  if (v < 0.65) return mix(c2, c3, (v - 0.42) / 0.23);
+  if (v < 0.84) return mix(c3, c4, (v - 0.65) / 0.19);
+  return mix(c4, c5, (v - 0.84) / 0.16);
+}
+
+void main() {
+  float amp = clamp(vMeta.z, 0.0, 1.0);
+  vec3 baseCol = thermalRamp(amp);
+
+  // Smooth Phong + Fresnel holographic rim lighting
+  vec3 N = normalize(vNorm);
+  vec3 L = normalize(vec3(0.55, 0.95, 0.65));
+  vec3 V = normalize(uEye - vWorldPos);
+  vec3 H = normalize(L + V);
+  float diff = max(dot(N, L), 0.18);
+  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.45;
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.35;
+
+  // Crisp dB topographic contour lines
+  float contour = abs(fract(amp * 12.0) - 0.5);
+  float contourGlow = 1.0 - smoothstep(0.0, 0.09, contour);
+
+  // Subtle time-frequency floor grid
+  float gx = abs(fract(vMeta.x * 10.0) - 0.5);
+  float gz = abs(fract(vMeta.y * 8.0) - 0.5);
+  float grid = (1.0 - smoothstep(0.0, 0.05, min(gx, gz))) * 0.18;
+
+  // Active convolution scan wave sweeping from 0ms -> reverb tail
+  float scanGlow = 0.0;
+  if (uScanFrac >= 0.0 && uScanFrac <= 1.2) {
+    float dist = (vMeta.x - uScanFrac) / 0.065;
+    scanGlow = exp(-dist * dist) * (0.4 + amp * 1.1);
+  }
+
+  vec3 col = baseCol * (0.42 + diff * 0.85) + vec3(spec) + vec3(0.15, 0.88, 0.96) * fresnel;
+  col += baseCol * contourGlow * 0.38;
+  col += vec3(0.25, 0.65, 0.95) * grid;
+  col += vec3(1.0, 0.85, 0.45) * scanGlow;
+
+  float edgeFade = smoothstep(0.0, 0.04, amp) * 0.55 + 0.45;
+  gl_FragColor = vec4(col, uAlpha * edgeFade);
+}
+`;
+
+const WAVE_VS = `
+precision highp float;
+attribute vec2 aGrid; // -1..1 in XZ
+
+uniform mat4 uMVP;
+uniform vec2 uHalfSize;
+uniform vec2 uSource;
+uniform vec2 uListener;
 uniform float uTime;
 uniform float uPulseAge;
 uniform float uPulseAmp;
 uniform float uRT60;
-uniform float uPointScale;
-uniform vec4 uAudio;   // x: bass, y: mid, z: high, w: rms
-uniform vec4 uLayers;  // x: cloud, y: waveInterference, z: echoRays, w: resonanceModes
+uniform float uFloorY;
+uniform vec4 uAudio; // bass, mid, high, rms
 
-varying vec4 vColor;
+varying vec3 vWorldPos;
+varying vec3 vNorm;
+varying vec2 vXZ;
+varying float vHeight;
+varying float vShock;
 
-float waveAt(vec3 p, vec3 src, float freq, float speed) {
-  float d = length(p - src);
-  float atten = 1.0 / (1.0 + d * 0.85);
-  return sin(d * freq - uTime * speed) * atten;
+float evalField(vec2 p) {
+  float k = 15.0 + uAudio.z * 11.0;
+  float spd = 5.2 + uAudio.y * 3.0;
+  float f = 0.0;
+
+  // Direct + 4 coherent image-source wall reflections
+  vec2 s0 = uSource;
+  vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
+  vec2 s2 = vec2( 2.0 * uHalfSize.x - uSource.x, uSource.y);
+  vec2 s3 = vec2(uSource.x, -2.0 * uHalfSize.y - uSource.y);
+  vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
+
+  f += sin(length(p - s0) * k - uTime * spd) / (1.0 + length(p - s0) * 1.1);
+  f += sin(length(p - s1) * k - uTime * spd) * 0.55 / (1.0 + length(p - s1) * 1.1);
+  f += sin(length(p - s2) * k - uTime * spd) * 0.55 / (1.0 + length(p - s2) * 1.1);
+  f += sin(length(p - s3) * k - uTime * spd) * 0.55 / (1.0 + length(p - s3) * 1.1);
+  f += sin(length(p - s4) * k - uTime * spd) * 0.55 / (1.0 + length(p - s4) * 1.1);
+
+  // Room eigenmodes (standing waves) driven by bass
+  vec2 np = (p + uHalfSize) / (2.0 * uHalfSize);
+  float mode = cos(2.0 * 3.14159 * np.x) * cos(2.0 * 3.14159 * np.y);
+  f += mode * (0.28 + uAudio.x * 1.35);
+
+  return f * (0.048 + uAudio.w * 0.085);
 }
 
-float shellAt(vec3 p, vec3 src, float radius, float width) {
-  float d = length(p - src);
-  float diff = (d - radius) / max(0.06, width);
-  return exp(-diff * diff);
+float evalShock(vec2 p) {
+  if (uPulseAmp < 0.01 || uPulseAge < 0.0) return 0.0;
+  float r = uPulseAge * 3.4;
+  float dec = exp(-uPulseAge / max(0.4, uRT60 * 0.65)) * uPulseAmp;
+  float w = 0.0;
+  vec2 s0 = uSource;
+  vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
+  vec2 s2 = vec2( 2.0 * uHalfSize.x - uSource.x, uSource.y);
+  vec2 s3 = vec2(uSource.x, -2.0 * uHalfSize.y - uSource.y);
+  vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
+
+  float d0 = (length(p - s0) - r) / 0.14; w += exp(-d0 * d0) * 1.25;
+  float d1 = (length(p - s1) - r) / 0.18; w += exp(-d1 * d1) * 0.72;
+  float d2 = (length(p - s2) - r) / 0.18; w += exp(-d2 * d2) * 0.72;
+  float d3 = (length(p - s3) - r) / 0.18; w += exp(-d3 * d3) * 0.72;
+  float d4 = (length(p - s4) - r) / 0.18; w += exp(-d4 * d4) * 0.72;
+  return w * dec;
 }
 
 void main() {
-  if (uLayers.x < 0.5 && aKind < 2.5) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    gl_PointSize = 0.0;
-    vColor = vec4(0.0);
-    return;
-  }
+  vec2 p = aGrid * uHalfSize;
+  float eps = 0.025;
+  float hC = evalField(p);
+  float sC = evalShock(p);
+  float totalH = hC + sC * 0.14;
 
-  vec3 p = aPos * uRoomHalf;
-  vec3 normP = (p + uRoomHalf) / max(vec3(0.001), 2.0 * uRoomHalf);
+  float hX = evalField(p + vec2(eps, 0.0)) + evalShock(p + vec2(eps, 0.0)) * 0.14;
+  float hZ = evalField(p + vec2(0.0, eps)) + evalShock(p + vec2(0.0, eps)) * 0.14;
+  vec3 n = normalize(vec3(hC + sC * 0.14 - hX, eps, hC + sC * 0.14 - hZ));
 
-  // 1. Live 3D Wave Interference (direct + 6 first-order image-source walls)
-  float interf = 0.0;
-  if (uLayers.y > 0.5) {
-    float k = 12.0 + uAudio.z * 10.0;
-    float spd = 5.5 + uAudio.y * 3.0;
-    interf += waveAt(p, uSource, k, spd) * 1.15;
-    interf += waveAt(p, vec3(-2.0 * uRoomHalf.x - uSource.x, uSource.y, uSource.z), k, spd) * 0.55;
-    interf += waveAt(p, vec3( 2.0 * uRoomHalf.x - uSource.x, uSource.y, uSource.z), k, spd) * 0.55;
-    interf += waveAt(p, vec3(uSource.x, -2.0 * uRoomHalf.y - uSource.y, uSource.z), k, spd) * 0.50;
-    interf += waveAt(p, vec3(uSource.x,  2.0 * uRoomHalf.y - uSource.y, uSource.z), k, spd) * 0.45;
-    interf += waveAt(p, vec3(uSource.x, uSource.y, -2.0 * uRoomHalf.z - uSource.z), k, spd) * 0.55;
-    interf += waveAt(p, vec3(uSource.x, uSource.y,  2.0 * uRoomHalf.z - uSource.z), k, spd) * 0.55;
-  }
-
-  // 2. Expanding 3D Shockwave + Reflected Echo Shells
-  float shock = 0.0;
-  if (uPulseAmp > 0.01 && uPulseAge >= 0.0) {
-    float r = uPulseAge * 3.2;
-    float decay = exp(-uPulseAge / max(0.35, uRT60 * 0.65)) * uPulseAmp;
-    shock += shellAt(p, uSource, r, 0.22) * decay * 1.3;
-    shock += shellAt(p, vec3(-2.0 * uRoomHalf.x - uSource.x, uSource.y, uSource.z), r, 0.28) * decay * 0.75;
-    shock += shellAt(p, vec3( 2.0 * uRoomHalf.x - uSource.x, uSource.y, uSource.z), r, 0.28) * decay * 0.75;
-    shock += shellAt(p, vec3(uSource.x, uSource.y, -2.0 * uRoomHalf.z - uSource.z), r, 0.28) * decay * 0.75;
-    shock += shellAt(p, vec3(uSource.x, uSource.y,  2.0 * uRoomHalf.z - uSource.z), r, 0.28) * decay * 0.75;
-  }
-
-  // 3. 3D Room Eigenmodes / Standing Wave Pressure
-  float modal = 0.0;
-  if (uLayers.w > 0.5) {
-    float m1 = cos(2.0 * 3.14159 * normP.x) * cos(1.0 * 3.14159 * normP.z);
-    float m2 = cos(1.0 * 3.14159 * normP.x) * cos(2.0 * 3.14159 * normP.y) * cos(2.0 * 3.14159 * normP.z);
-    modal = abs(m1 * 0.6 + m2 * 0.4) * (0.28 + uAudio.x * 1.15);
-  }
-
-  // Subtle vertical displacement on wave crests
-  float energy = clamp(abs(interf) * 0.35 + shock * 1.2 + modal * 0.55 + uAudio.w * 0.45, 0.0, 2.0);
-  vec3 displaced = p + vec3(0.0, (interf * 0.045 + shock * 0.09) * (0.4 + uAudio.w * 1.4), 0.0);
-
-  vec4 clip = uMVP * vec4(displaced, 1.0);
-  gl_Position = clip;
-
-  float depthFactor = clamp(3.2 / max(0.6, clip.w), 0.4, 3.2);
-  float baseSz = aKind > 2.5 ? 7.5 : (aKind > 0.5 ? 2.6 : 2.1);
-  gl_PointSize = clamp((baseSz + energy * 3.4) * depthFactor * uPointScale, 1.5, 18.0);
-
-  vec3 cCyan   = vec3(0.15, 0.88, 0.96);
-  vec3 cViolet = vec3(0.62, 0.38, 0.98);
-  vec3 cAmber  = vec3(0.98, 0.68, 0.22);
-  vec3 cMint   = vec3(0.20, 0.92, 0.64);
-
-  vec3 col = mix(cViolet * 0.55, cCyan, clamp(abs(interf) * 0.45 + 0.18, 0.0, 1.0));
-  col = mix(col, cViolet, clamp(modal * 0.75, 0.0, 0.85));
-  col = mix(col, cAmber, clamp(shock * 1.15, 0.0, 1.0));
-
-  float nearListener = 1.0 - smoothstep(0.0, 0.48, length(p - uListener));
-  col = mix(col, cMint, nearListener * 0.65);
-
-  float alpha = aKind > 0.5 ? (0.18 + energy * 0.48) : (0.07 + energy * 0.42);
-  if (aKind > 2.5) {
-    col = cMint;
-    alpha = 0.95;
-  }
-  vColor = vec4(col, clamp(alpha, 0.03, 0.95));
+  vec3 world = vec3(p.x, uFloorY + totalH, p.y);
+  vWorldPos = world;
+  vNorm = n;
+  vXZ = p;
+  vHeight = totalH;
+  vShock = sC;
+  gl_Position = uMVP * vec4(world, 1.0);
 }
 `;
 
-const POINT_FS = `
-precision mediump float;
-varying vec4 vColor;
-void main() {
-  vec2 d = gl_PointCoord - vec2(0.5);
-  float r2 = dot(d, d);
-  if (r2 > 0.25) discard;
-  float soft = exp(-r2 * 14.0);
-  gl_FragColor = vec4(vColor.rgb, vColor.a * soft);
-}
-`;
-
-const LINE_VS = `
+const WAVE_FS = `
 precision highp float;
-attribute vec3 aPos;
-attribute vec4 aColor;
-uniform mat4 uMVP;
-varying vec4 vColor;
-void main() {
-  gl_Position = uMVP * vec4(aPos, 1.0);
-  vColor = aColor;
-}
-`;
+uniform vec3 uEye;
+uniform vec2 uHalfSize;
+uniform vec2 uSource;
+uniform vec2 uListener;
+uniform float uAlpha;
 
-const LINE_FS = `
-precision mediump float;
-varying vec4 vColor;
+varying vec3 vWorldPos;
+varying vec3 vNorm;
+varying vec2 vXZ;
+varying float vHeight;
+varying float vShock;
+
 void main() {
-  gl_FragColor = vColor;
+  vec3 N = normalize(vNorm);
+  vec3 L = normalize(vec3(0.4, 1.0, 0.5));
+  vec3 V = normalize(uEye - vWorldPos);
+  vec3 H = normalize(L + V);
+
+  float diff = max(dot(N, L), 0.15);
+  float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.65;
+
+  // Color constructive interference crests cyan/mint, nodal troughs deep violet
+  float normH = clamp(vHeight * 8.5, -1.0, 1.0);
+  vec3 cNeg = vec3(0.14, 0.06, 0.34);
+  vec3 cZero = vec3(0.06, 0.12, 0.26);
+  vec3 cPos = vec3(0.15, 0.88, 0.96);
+  vec3 cShock = vec3(0.98, 0.72, 0.22);
+
+  vec3 col = normH >= 0.0 ? mix(cZero, cPos, normH) : mix(cZero, cNeg, -normH);
+  col = mix(col, cShock, clamp(vShock * 0.85, 0.0, 1.0));
+  col = col * (0.45 + diff * 0.8) + vec3(spec);
+
+  // Subtle cymatic contour rings
+  float iso = abs(fract(vHeight * 24.0) - 0.5);
+  col += vec3(0.25, 0.9, 0.95) * (1.0 - smoothstep(0.0, 0.09, iso)) * 0.25;
+
+  // Source (Cyan) & Listener (Mint) glowing holographic rings directly on the wave surface
+  float dSrc = length(vXZ - uSource);
+  float srcRing = 1.0 - smoothstep(0.01, 0.045, abs(dSrc - 0.13));
+  float srcCore = 1.0 - smoothstep(0.0, 0.065, dSrc);
+  col = mix(col, vec3(0.15, 0.92, 0.98), clamp(srcRing + srcCore * 0.8, 0.0, 1.0));
+
+  float dLst = length(vXZ - uListener);
+  float lstRing = 1.0 - smoothstep(0.01, 0.045, abs(dLst - 0.15));
+  float lstCore = 1.0 - smoothstep(0.0, 0.07, dLst);
+  col = mix(col, vec3(0.22, 0.96, 0.66), clamp(lstRing + lstCore * 0.85, 0.0, 1.0));
+
+  // Crisp perimeter border fade
+  vec2 edge = abs(vXZ) / uHalfSize;
+  float border = smoothstep(0.96, 1.0, max(edge.x, edge.y));
+  col += vec3(0.15, 0.85, 0.96) * border * 0.35;
+
+  gl_FragColor = vec4(col, uAlpha);
 }
 `;
 
 function mat4Perspective(fovRad, aspect, near, far) {
-  const f = 1.0 / Math.tan(fovRad / 2);
-  const nf = 1 / (near - far);
-  return new Float32Array([
-    f / aspect, 0, 0, 0,
-    0, f, 0, 0,
-    0, 0, (far + near) * nf, -1,
-    0, 0, 2 * far * near * nf, 0
-  ]);
+  const f = 1.0 / Math.tan(fovRad / 2), nf = 1 / (near - far);
+  return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
 }
 
 function mat4LookAt(eye, target, up) {
   let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
   let len = Math.hypot(zx, zy, zz) || 1;
   zx /= len; zy /= len; zz /= len;
-
-  let xx = up[1] * zz - up[2] * zy;
-  let xy = up[2] * zx - up[0] * zz;
-  let xz = up[0] * zy - up[1] * zx;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
   len = Math.hypot(xx, xy, xz) || 1;
   xx /= len; xy /= len; xz /= len;
-
-  const yx = zy * xz - zz * xy;
-  const yy = zz * xx - zx * xz;
-  const yz = zx * xy - zy * xx;
-
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
   return new Float32Array([
-    xx, yx, zx, 0,
-    xy, yy, zy, 0,
-    xz, yz, zz, 0,
+    xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
     -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
     -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
-    -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
-    1
+    -(zx * eye[0] + zy * eye[1] + zz * eye[2]), 1
   ]);
 }
 
@@ -181,11 +260,7 @@ function mat4Mul(a, b) {
   const out = new Float32Array(16);
   for (let c = 0; c < 4; c++) {
     for (let r = 0; r < 4; r++) {
-      out[c * 4 + r] =
-        a[0 * 4 + r] * b[c * 4 + 0] +
-        a[1 * 4 + r] * b[c * 4 + 1] +
-        a[2 * 4 + r] * b[c * 4 + 2] +
-        a[3 * 4 + r] * b[c * 4 + 3];
+      out[c * 4 + r] = a[0 * 4 + r] * b[c * 4] + a[1 * 4 + r] * b[c * 4 + 1] + a[2 * 4 + r] * b[c * 4 + 2] + a[3 * 4 + r] * b[c * 4 + 3];
     }
   }
   return out;
@@ -197,28 +272,20 @@ export class HoloAcousticEngine {
     this.gl = canvas.getContext('webgl', { alpha: true, antialias: true })
       || canvas.getContext('experimental-webgl', { alpha: true, antialias: true });
 
-    this.yaw = 0.62;
-    this.pitch = 0.42;
-    this.distance = 4.35;
-    this.targetYaw = 0.62;
-    this.targetPitch = 0.42;
-    this.targetDistance = 4.35;
+    this.yaw = 0.68;
+    this.pitch = 0.56;
+    this.distance = 4.55;
+    this.targetYaw = 0.68;
+    this.targetPitch = 0.56;
+    this.targetDistance = 4.55;
     this.autoOrbit = true;
+    this.viewMode = 'hybrid'; // 'hybrid' | 'spectrogram' | 'interference'
 
-    this.layers = {
-      cloud: true,
-      wave: true,
-      rays: true,
-      modes: true
-    };
-
-    this.roomHalf = [1.45, 0.85, 1.75];
-    this.sourcePos = [0, -0.35, -1.0];
-    this.listenerPos = [0, -0.25, 0.35];
-    this.listenerHeight = 0.35; // 0..1 normalized room height
+    this.roomHalf = [1.65, 1.55];
+    this.sourceXZ = [0, -0.95];
+    this.listenerXZ = [0, 0.35];
+    this.elevationBoost = 0.35;
     this.rt60 = 0.6;
-    this.positions = [];
-
     this.audio = [0, 0, 0, 0];
     this.pulseStart = -10;
     this.pulseAmp = 0;
@@ -233,267 +300,185 @@ export class HoloAcousticEngine {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-      console.warn('Shader error:', gl.getShaderInfoLog(s));
-    }
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn('Shader error:', gl.getShaderInfoLog(s));
     return s;
   }
 
   link(vsSrc, fsSrc) {
     const gl = this.gl;
-    const prog = gl.createProgram();
-    gl.attachShader(prog, this.compile(gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(prog, this.compile(gl.FRAGMENT_SHADER, fsSrc));
-    gl.linkProgram(prog);
-    return prog;
+    const p = gl.createProgram();
+    gl.attachShader(p, this.compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, this.compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    return p;
   }
 
   initGL() {
     const gl = this.gl;
-    this.ptProg = this.link(POINT_VS, POINT_FS);
-    this.lnProg = this.link(LINE_VS, LINE_FS);
+    this.spectroProg = this.link(SPECTRO_VS, SPECTRO_FS);
+    this.waveProg = this.link(WAVE_VS, WAVE_FS);
 
-    // Generate 12,500 volumetric + wall + corner modal points in [-1, 1]^3
-    const totalPts = 12500;
-    const posArr = new Float32Array(totalPts * 3);
-    const kindArr = new Float32Array(totalPts);
-
-    let seed = 1337;
-    const rnd = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-
-    for (let i = 0; i < totalPts; i++) {
-      let x = rnd() * 2 - 1;
-      let y = rnd() * 2 - 1;
-      let z = rnd() * 2 - 1;
-      let kind = 0.0;
-
-      if (i >= 8500 && i < 11000) {
-        // Wall & floor boundary shell
-        kind = 1.0;
-        const face = i % 6;
-        if (face === 0) y = -0.98;
-        else if (face === 1) y = 0.98;
-        else if (face === 2) x = -0.98;
-        else if (face === 3) x = 0.98;
-        else if (face === 4) z = -0.98;
-        else z = 0.98;
-      } else if (i >= 11000) {
-        // Corner bass-pressure clusters
-        kind = 2.0;
-        const sx = rnd() > 0.5 ? 1 : -1;
-        const sy = rnd() > 0.5 ? 1 : -1;
-        const sz = rnd() > 0.5 ? 1 : -1;
-        x = sx * (0.65 + rnd() * 0.34);
-        y = sy * (0.55 + rnd() * 0.44);
-        z = sz * (0.65 + rnd() * 0.34);
+    // Build 96x96 wave interference mesh
+    const N = 96;
+    const waveVerts = new Float32Array(N * N * 2);
+    const waveIdx = new Uint16Array((N - 1) * (N - 1) * 6);
+    for (let z = 0; z < N; z++) {
+      for (let x = 0; x < N; x++) {
+        const i = (z * N + x) * 2;
+        waveVerts[i] = (x / (N - 1)) * 2 - 1;
+        waveVerts[i + 1] = (z / (N - 1)) * 2 - 1;
       }
+    }
+    let ptr = 0;
+    for (let z = 0; z < N - 1; z++) {
+      for (let x = 0; x < N - 1; x++) {
+        const a = z * N + x, b = a + 1, c = a + N, d = c + 1;
+        waveIdx[ptr++] = a; waveIdx[ptr++] = c; waveIdx[ptr++] = b;
+        waveIdx[ptr++] = b; waveIdx[ptr++] = c; waveIdx[ptr++] = d;
+      }
+    }
+    this.waveGridBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.waveGridBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, waveVerts, gl.STATIC_DRAW);
 
-      posArr[i * 3] = x;
-      posArr[i * 3 + 1] = y;
-      posArr[i * 3 + 2] = z;
-      kindArr[i] = kind;
+    this.waveIdxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.waveIdxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, waveIdx, gl.STATIC_DRAW);
+    this.waveIdxCount = waveIdx.length;
+
+    // Spectrogram buffers (72 time x 64 freq)
+    this.specPosBuf = gl.createBuffer();
+    this.specNormBuf = gl.createBuffer();
+    this.specMetaBuf = gl.createBuffer();
+    this.specIdxBuf = gl.createBuffer();
+    this.specIdxCount = 0;
+  }
+
+  buildSpectrogramMesh(irSamples, sampleRate, baseY = 0.08) {
+    const gl = this.gl;
+    if (!gl) return;
+    const T = 72, F = 64;
+    const spec = AcousticDSP.computeIRSpectrogram(irSamples, sampleRate, T, F);
+    const pos = new Float32Array(T * F * 3);
+    const norm = new Float32Array(T * F * 3);
+    const meta = new Float32Array(T * F * 3);
+
+    const [hx, hz] = this.roomHalf;
+    const maxH = 1.08;
+
+    const getH = (t, f) => spec.grid[t * F + f] * maxH;
+
+    for (let t = 0; t < T; t++) {
+      const tFrac = t / (T - 1);
+      const x = (tFrac * 2 - 1) * hx * 0.94;
+      for (let f = 0; f < F; f++) {
+        const fFrac = f / (F - 1);
+        const z = (fFrac * 2 - 1) * hz * 0.94;
+        const amp = spec.grid[t * F + f];
+        const y = baseY + amp * maxH;
+
+        const idx = (t * F + f) * 3;
+        pos[idx] = x; pos[idx + 1] = y; pos[idx + 2] = z;
+        meta[idx] = tFrac; meta[idx + 1] = fFrac; meta[idx + 2] = amp;
+
+        const hL = getH(Math.max(0, t - 1), f);
+        const hR = getH(Math.min(T - 1, t + 1), f);
+        const hD = getH(t, Math.max(0, f - 1));
+        const hU = getH(t, Math.min(F - 1, f + 1));
+        const dx = (2 * hx) / T, dz = (2 * hz) / F;
+        let nx = (hL - hR) / (2 * dx), ny = 1.0, nz = (hD - hU) / (2 * dz);
+        const len = Math.hypot(nx, ny, nz) || 1;
+        norm[idx] = nx / len; norm[idx + 1] = ny / len; norm[idx + 2] = nz / len;
+      }
     }
 
-    this.pointCount = totalPts;
-    this.ptPosBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.ptPosBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.STATIC_DRAW);
+    const indices = new Uint16Array((T - 1) * (F - 1) * 6);
+    let ptr = 0;
+    for (let t = 0; t < T - 1; t++) {
+      for (let f = 0; f < F - 1; f++) {
+        const a = t * F + f, b = a + 1, c = a + F, d = c + 1;
+        indices[ptr++] = a; indices[ptr++] = c; indices[ptr++] = b;
+        indices[ptr++] = b; indices[ptr++] = c; indices[ptr++] = d;
+      }
+    }
 
-    this.ptKindBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.ptKindBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, kindArr, gl.STATIC_DRAW);
-
-    this.linePosBuf = gl.createBuffer();
-    this.lineColBuf = gl.createBuffer();
-    this.pulseDotBuf = gl.createBuffer();
-    this.pulseDotColBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.specPosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.specNormBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.specMetaBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, meta, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.specIdxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    this.specIdxCount = indices.length;
   }
 
   bindPointerOrbit() {
     const c = this.canvas;
-    let dragging = false;
-    let lastX = 0, lastY = 0;
-
+    let dragging = false, lastX = 0, lastY = 0;
     c.addEventListener('pointerdown', (e) => {
-      dragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      c.setPointerCapture(e.pointerId);
+      dragging = true; lastX = e.clientX; lastY = e.clientY; c.setPointerCapture(e.pointerId);
     });
     c.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      this.targetYaw -= dx * 0.008;
-      this.targetPitch = Math.max(-1.2, Math.min(1.25, this.targetPitch + dy * 0.007));
+      this.targetYaw -= (e.clientX - lastX) * 0.008;
+      this.targetPitch = Math.max(0.14, Math.min(1.38, this.targetPitch + (e.clientY - lastY) * 0.007));
+      lastX = e.clientX; lastY = e.clientY;
     });
     c.addEventListener('pointerup', () => { dragging = false; });
     c.addEventListener('pointercancel', () => { dragging = false; });
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.targetDistance = Math.max(1.6, Math.min(8.5, this.targetDistance + e.deltaY * 0.003));
+      this.targetDistance = Math.max(2.0, Math.min(8.0, this.targetDistance + e.deltaY * 0.003));
     }, { passive: false });
   }
 
   resetView() {
-    this.targetYaw = 0.62;
-    this.targetPitch = 0.42;
-    this.targetDistance = 4.35;
+    this.targetYaw = 0.68;
+    this.targetPitch = 0.56;
+    this.targetDistance = 4.55;
   }
 
-  setRoom(room) {
+  setViewMode(mode) {
+    this.viewMode = mode;
+  }
+
+  setRoom(room, irLeft = null, sampleRate = 48000) {
     if (!room) return;
     const rt = room.positions?.length
       ? room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length
       : 0.6;
     this.rt60 = rt;
+    const scale = Math.max(1.05, Math.min(1.75, 1.0 + Math.log10(1 + rt * 1.4) * 0.72));
+    this.roomHalf = [1.45 * scale, 1.35 * scale];
+    this.sourceXZ = [(room.speakerX * 2 - 1) * this.roomHalf[0] * 0.85, (room.speakerY * 2 - 1) * this.roomHalf[1] * 0.85];
+    this.listenerXZ = [(room.listenerX * 2 - 1) * this.roomHalf[0] * 0.85, (room.listenerY * 2 - 1) * this.roomHalf[1] * 0.85];
 
-    // Map acoustic decay into room scale proportions (studio -> cathedral)
-    const scale = Math.max(0.85, Math.min(1.65, 0.85 + Math.log10(1 + rt * 1.6) * 0.95));
-    this.roomHalf = [1.2 * scale, 0.72 * scale, 1.45 * scale];
-    this.positions = room.positions || [];
-
-    const [hx, hy, hz] = this.roomHalf;
-    this.sourcePos = [
-      (room.speakerX * 2 - 1) * hx * 0.9,
-      -hy * 0.25,
-      (room.speakerY * 2 - 1) * hz * 0.9
-    ];
-    this.listenerPos = [
-      (room.listenerX * 2 - 1) * hx * 0.9,
-      (this.listenerHeight * 2 - 1) * hy * 0.78,
-      (room.listenerY * 2 - 1) * hz * 0.9
-    ];
+    const ir = irLeft || room.positions?.[0]?.irLeft || room.positions?.[0]?.irSamples;
+    if (ir && ir.length) {
+      this.buildSpectrogramMesh(ir, room.sampleRate || sampleRate, 0.02);
+    }
   }
 
   setListenerHeight(hNorm) {
-    this.listenerHeight = Math.max(0.08, Math.min(0.92, hNorm));
-    const hy = this.roomHalf[1];
-    this.listenerPos[1] = (this.listenerHeight * 2 - 1) * hy * 0.78;
-  }
-
-  setLayers(layers) {
-    this.layers = { ...this.layers, ...layers };
+    this.elevationBoost = Math.max(0.08, Math.min(0.92, hNorm));
   }
 
   triggerPulse(strength = 1.0) {
     this.pulseStart = performance.now() / 1000;
-    this.pulseAmp = Math.min(1.5, Math.max(0.5, strength));
+    this.pulseAmp = Math.min(1.5, Math.max(0.6, strength));
   }
 
   updateAudio(bass, mid, high, rms) {
-    this.audio[0] = this.audio[0] * 0.7 + bass * 0.3;
-    this.audio[1] = this.audio[1] * 0.7 + mid * 0.3;
-    this.audio[2] = this.audio[2] * 0.7 + high * 0.3;
-    this.audio[3] = this.audio[3] * 0.65 + rms * 0.35;
-  }
-
-  buildDynamicLines(timeSec) {
-    const [hx, hy, hz] = this.roomHalf;
-    const pos = [];
-    const col = [];
-    const pushLine = (a, b, ca, cb = ca) => {
-      pos.push(a[0], a[1], a[2], b[0], b[1], b[2]);
-      col.push(ca[0], ca[1], ca[2], ca[3], cb[0], cb[1], cb[2], cb[3]);
-    };
-
-    // 1. Holographic 3D room wireframe cage
-    const cBox = [0.15, 0.88, 0.96, 0.32];
-    const corners = [
-      [-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz],
-      [-hx,  hy, -hz], [hx,  hy, -hz], [hx,  hy, hz], [-hx,  hy, hz]
-    ];
-    [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(([i, j]) => {
-      pushLine(corners[i], corners[j], cBox);
-    });
-
-    // Floor perspective grid
-    const cGrid = [0.62, 0.38, 0.98, 0.16];
-    for (let g = -3; g <= 3; g++) {
-      const fx = (g / 4) * hx;
-      const fz = (g / 4) * hz;
-      pushLine([fx, -hy, -hz], [fx, -hy, hz], cGrid);
-      pushLine([-hx, -hy, fz], [hx, -hy, fz], cGrid);
-    }
-
-    // 2. 3D Source & Listener orbital rings + drop stems
-    const addBeaconRing = (center, r, color) => {
-      const segs = 24;
-      for (let i = 0; i < segs; i++) {
-        const a0 = (i / segs) * Math.PI * 2;
-        const a1 = ((i + 1) / segs) * Math.PI * 2;
-        pushLine(
-          [center[0] + Math.cos(a0) * r, center[1], center[2] + Math.sin(a0) * r],
-          [center[0] + Math.cos(a1) * r, center[1], center[2] + Math.sin(a1) * r],
-          color
-        );
-      }
-      pushLine(center, [center[0], -hy, center[2]], [color[0], color[1], color[2], 0.3]);
-    };
-
-    addBeaconRing(this.sourcePos, 0.14 + this.audio[3] * 0.12, [0.15, 0.88, 0.96, 0.9]);
-    addBeaconRing(this.listenerPos, 0.16, [0.20, 0.92, 0.64, 0.95]);
-
-    // Captured spot markers on floor
-    for (const sp of this.positions) {
-      const px = (sp.x * 2 - 1) * hx * 0.9;
-      const pz = (sp.y * 2 - 1) * hz * 0.9;
-      addBeaconRing([px, -hy + 0.02, pz], 0.07, [0.98, 0.68, 0.22, 0.75]);
-    }
-
-    // 3. 3D Ray-traced direct & 6-wall bounce echo paths + moving photon pulses
-    const photonPos = [];
-    const photonCol = [];
-    if (this.layers.rays) {
-      const s = this.sourcePos;
-      const l = this.listenerPos;
-      pushLine(s, l, [0.20, 0.92, 0.64, 0.85]);
-
-      const wallBounces = [
-        [-hx, (s[1] + l[1]) * 0.5, (s[2] + l[2]) * 0.5], // Left wall
-        [ hx, (s[1] + l[1]) * 0.5, (s[2] + l[2]) * 0.5], // Right wall
-        [(s[0] + l[0]) * 0.5, -hy, (s[2] + l[2]) * 0.5], // Floor
-        [(s[0] + l[0]) * 0.5,  hy, (s[2] + l[2]) * 0.5], // Ceiling
-        [(s[0] + l[0]) * 0.5, (s[1] + l[1]) * 0.5, -hz], // Front wall
-        [(s[0] + l[0]) * 0.5, (s[1] + l[1]) * 0.5,  hz]  // Back wall
-      ];
-
-      const boost = Math.min(0.95, 0.38 + this.audio[3] * 1.4);
-      wallBounces.forEach((b, idx) => {
-        pushLine(s, b, [0.62, 0.38, 0.98, boost], [0.98, 0.68, 0.22, boost]);
-        pushLine(b, l, [0.98, 0.68, 0.22, boost], [0.20, 0.92, 0.64, boost]);
-
-        // Traveling echo photon along s -> b -> l
-        const ph = (timeSec * (0.7 + this.audio[3] * 1.2) + idx * 0.16) % 1.0;
-        const pt = ph < 0.5
-          ? [s[0] + (b[0] - s[0]) * ph * 2, s[1] + (b[1] - s[1]) * ph * 2, s[2] + (b[2] - s[2]) * ph * 2]
-          : [b[0] + (l[0] - b[0]) * (ph - 0.5) * 2, b[1] + (l[1] - b[1]) * (ph - 0.5) * 2, b[2] + (l[2] - b[2]) * (ph - 0.5) * 2];
-        photonPos.push(pt[0], pt[1], pt[2]);
-        photonCol.push(1.0);
-      });
-
-      // Add source and listener glow core points
-      photonPos.push(s[0], s[1], s[2], l[0], l[1], l[2]);
-      photonCol.push(1.0, 1.0);
-    }
-
-    return {
-      pos: new Float32Array(pos),
-      col: new Float32Array(col),
-      photonPos: new Float32Array(photonPos),
-      photonKind: new Float32Array(photonCol.length).fill(3.0)
-    };
+    this.audio[0] = this.audio[0] * 0.68 + bass * 0.32;
+    this.audio[1] = this.audio[1] * 0.68 + mid * 0.32;
+    this.audio[2] = this.audio[2] * 0.68 + high * 0.32;
+    this.audio[3] = this.audio[3] * 0.62 + rms * 0.38;
   }
 
   render(nowSec) {
     const gl = this.gl;
     if (!gl) return;
-
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -505,95 +490,99 @@ export class HoloAcousticEngine {
       this.canvas.height = h;
     }
 
-    if (this.autoOrbit) this.targetYaw += 0.0032;
+    if (this.autoOrbit) this.targetYaw += 0.0026;
     this.yaw += (this.targetYaw - this.yaw) * 0.12;
     this.pitch += (this.targetPitch - this.pitch) * 0.12;
     this.distance += (this.targetDistance - this.distance) * 0.12;
 
+    const targetY = this.viewMode === 'interference' ? -0.15 : 0.28;
     const eye = [
       Math.cos(this.pitch) * Math.sin(this.yaw) * this.distance,
-      Math.sin(this.pitch) * this.distance,
+      targetY + Math.sin(this.pitch) * this.distance,
       Math.cos(this.pitch) * Math.cos(this.yaw) * this.distance
     ];
-    const proj = mat4Perspective(0.85, w / h, 0.1, 40.0);
-    const view = mat4LookAt(eye, [0, -0.05, 0], [0, 1, 0]);
+    const proj = mat4Perspective(0.78, w / h, 0.1, 40.0);
+    const view = mat4LookAt(eye, [0, targetY, 0], [0, 1, 0]);
     const mvp = mat4Mul(proj, view);
 
     gl.viewport(0, 0, w, h);
     gl.clearColor(0.03, 0.04, 0.08, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.DEPTH_TEST);
 
     const pulseAge = nowSec - this.pulseStart;
     const activeAmp = pulseAge < 4.5 ? this.pulseAmp : 0.0;
+    const scanFrac = pulseAge >= 0 && pulseAge < 2.2 ? pulseAge / 1.8 : -1.0;
 
-    // 1. Draw volumetric 3D point cloud
-    gl.useProgram(this.ptProg);
-    const aPosLoc = gl.getAttribLocation(this.ptProg, 'aPos');
-    const aKindLoc = gl.getAttribLocation(this.ptProg, 'aKind');
+    // 1. Render Wave Interference Surface (in Hybrid or Interference mode)
+    if (this.viewMode === 'hybrid' || this.viewMode === 'interference') {
+      const floorY = this.viewMode === 'hybrid' ? -0.34 : -0.12;
+      gl.disable(gl.BLEND);
+      gl.useProgram(this.waveProg);
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.ptPosBuf);
-    gl.enableVertexAttribArray(aPosLoc);
-    gl.vertexAttribPointer(aPosLoc, 3, gl.FLOAT, false, 0, 0);
+      const gLoc = gl.getAttribLocation(this.waveProg, 'aGrid');
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.waveGridBuf);
+      gl.enableVertexAttribArray(gLoc);
+      gl.vertexAttribPointer(gLoc, 2, gl.FLOAT, false, 0, 0);
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.ptKindBuf);
-    gl.enableVertexAttribArray(aKindLoc);
-    gl.vertexAttribPointer(aKindLoc, 1, gl.FLOAT, false, 0, 0);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.waveProg, 'uMVP'), false, mvp);
+      gl.uniform2fv(gl.getUniformLocation(this.waveProg, 'uHalfSize'), this.roomHalf);
+      gl.uniform2fv(gl.getUniformLocation(this.waveProg, 'uSource'), this.sourceXZ);
+      gl.uniform2fv(gl.getUniformLocation(this.waveProg, 'uListener'), this.listenerXZ);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uTime'), nowSec);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uPulseAge'), pulseAge);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uPulseAmp'), activeAmp);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uRT60'), this.rt60);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uFloorY'), floorY);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uAudio'), this.audio);
+      gl.uniform3fv(gl.getUniformLocation(this.waveProg, 'uEye'), eye);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), 1.0);
 
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.ptProg, 'uMVP'), false, mvp);
-    gl.uniform3fv(gl.getUniformLocation(this.ptProg, 'uRoomHalf'), this.roomHalf);
-    gl.uniform3fv(gl.getUniformLocation(this.ptProg, 'uSource'), this.sourcePos);
-    gl.uniform3fv(gl.getUniformLocation(this.ptProg, 'uListener'), this.listenerPos);
-    gl.uniform1f(gl.getUniformLocation(this.ptProg, 'uTime'), nowSec);
-    gl.uniform1f(gl.getUniformLocation(this.ptProg, 'uPulseAge'), pulseAge);
-    gl.uniform1f(gl.getUniformLocation(this.ptProg, 'uPulseAmp'), activeAmp);
-    gl.uniform1f(gl.getUniformLocation(this.ptProg, 'uRT60'), this.rt60);
-    gl.uniform1f(gl.getUniformLocation(this.ptProg, 'uPointScale'), dpr);
-    gl.uniform4fv(gl.getUniformLocation(this.ptProg, 'uAudio'), this.audio);
-    gl.uniform4f(
-      gl.getUniformLocation(this.ptProg, 'uLayers'),
-      this.layers.cloud ? 1 : 0,
-      this.layers.wave ? 1 : 0,
-      this.layers.rays ? 1 : 0,
-      this.layers.modes ? 1 : 0
-    );
-
-    gl.drawArrays(gl.POINTS, 0, this.pointCount);
-
-    // 2. Draw 3D room wireframe, 6-wall bounce rays, and moving echo photons
-    const geom = this.buildDynamicLines(nowSec);
-    if (geom.photonKind.length > 0) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.pulseDotBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, geom.photonPos, gl.DYNAMIC_DRAW);
-      gl.vertexAttribPointer(aPosLoc, 3, gl.FLOAT, false, 0, 0);
-
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.pulseDotColBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, geom.photonKind, gl.DYNAMIC_DRAW);
-      gl.vertexAttribPointer(aKindLoc, 1, gl.FLOAT, false, 0, 0);
-
-      gl.drawArrays(gl.POINTS, 0, geom.photonKind.length);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.waveIdxBuf);
+      gl.drawElements(gl.TRIANGLES, this.waveIdxCount, gl.UNSIGNED_SHORT, 0);
+      gl.disableVertexAttribArray(gLoc);
     }
 
-    gl.disableVertexAttribArray(aKindLoc);
+    // 2. Render Shaded 3D STFT Spectrogram Terrain (in Hybrid or Spectrogram mode)
+    if ((this.viewMode === 'hybrid' || this.viewMode === 'spectrogram') && this.specIdxCount > 0) {
+      if (this.viewMode === 'hybrid') {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      } else {
+        gl.disable(gl.BLEND);
+      }
 
-    gl.useProgram(this.lnProg);
-    const lPosLoc = gl.getAttribLocation(this.lnProg, 'aPos');
-    const lColLoc = gl.getAttribLocation(this.lnProg, 'aColor');
+      gl.useProgram(this.spectroProg);
+      const pLoc = gl.getAttribLocation(this.spectroProg, 'aPos');
+      const nLoc = gl.getAttribLocation(this.spectroProg, 'aNorm');
+      const mLoc = gl.getAttribLocation(this.spectroProg, 'aMeta');
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.linePosBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, geom.pos, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(lPosLoc);
-    gl.vertexAttribPointer(lPosLoc, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.specPosBuf);
+      gl.enableVertexAttribArray(pLoc);
+      gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineColBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, geom.col, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(lColLoc);
-    gl.vertexAttribPointer(lColLoc, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.specNormBuf);
+      gl.enableVertexAttribArray(nLoc);
+      gl.vertexAttribPointer(nLoc, 3, gl.FLOAT, false, 0, 0);
 
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.lnProg, 'uMVP'), false, mvp);
-    gl.drawArrays(gl.LINES, 0, geom.pos.length / 3);
-    gl.disableVertexAttribArray(lColLoc);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.specMetaBuf);
+      gl.enableVertexAttribArray(mLoc);
+      gl.vertexAttribPointer(mLoc, 3, gl.FLOAT, false, 0, 0);
+
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.spectroProg, 'uMVP'), false, mvp);
+      gl.uniform1f(gl.getUniformLocation(this.spectroProg, 'uAudioRms'), this.audio[3]);
+      gl.uniform1f(gl.getUniformLocation(this.spectroProg, 'uTime'), nowSec);
+      gl.uniform3fv(gl.getUniformLocation(this.spectroProg, 'uEye'), eye);
+      gl.uniform1f(gl.getUniformLocation(this.spectroProg, 'uScanFrac'), scanFrac);
+      gl.uniform1f(gl.getUniformLocation(this.spectroProg, 'uAlpha'), this.viewMode === 'hybrid' ? 0.84 : 1.0);
+
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.specIdxBuf);
+      gl.drawElements(gl.TRIANGLES, this.specIdxCount, gl.UNSIGNED_SHORT, 0);
+
+      gl.disableVertexAttribArray(pLoc);
+      gl.disableVertexAttribArray(nLoc);
+      gl.disableVertexAttribArray(mLoc);
+      gl.disable(gl.BLEND);
+    }
   }
 }

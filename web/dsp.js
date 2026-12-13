@@ -585,9 +585,71 @@ export const AcousticDSP = (() => {
     return { rms, wave, bars };
   }
 
+  function computeIRSpectrogram(ir, sampleRate = 48000, timeSlices = 72, freqBins = 64) {
+    if (!ir || !ir.length) {
+      return { timeSlices, freqBins, durationSec: 1.0, grid: new Float32Array(timeSlices * freqBins) };
+    }
+    const fftSize = 1024;
+    const half = fftSize >> 1;
+    const hann = new Float32Array(fftSize);
+    for (let i = 0; i < fftSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)));
+
+    const durationSec = Math.min(4.2, Math.max(0.6, ir.length / sampleRate));
+    const maxSample = Math.max(fftSize, Math.min(ir.length, Math.floor(durationSec * sampleRate)));
+    const rawDb = new Float32Array(timeSlices * freqBins);
+    let globalPeak = 1e-7;
+
+    const fMin = 40;
+    const fMax = Math.min(16000, sampleRate * 0.44);
+    const binRanges = [];
+    for (let b = 0; b < freqBins; b++) {
+      const f0 = fMin * Math.pow(fMax / fMin, b / freqBins);
+      const f1 = fMin * Math.pow(fMax / fMin, (b + 1) / freqBins);
+      const k0 = Math.max(1, Math.floor((f0 * fftSize) / sampleRate));
+      const k1 = Math.min(half - 1, Math.max(k0, Math.floor((f1 * fftSize) / sampleRate)));
+      binRanges.push([k0, k1]);
+    }
+
+    const re = new Float32Array(fftSize);
+    const im = new Float32Array(fftSize);
+    const mags = new Float32Array(half);
+
+    for (let t = 0; t < timeSlices; t++) {
+      const frac = t / Math.max(1, timeSlices - 1);
+      // Slight power curve gives fine resolution on direct + early wall reflections
+      const center = Math.floor(Math.pow(frac, 1.35) * (maxSample - fftSize * 0.5));
+      const start = Math.max(0, center - (fftSize >> 1));
+      re.fill(0);
+      im.fill(0);
+      for (let i = 0; i < fftSize; i++) {
+        const idx = start + i;
+        if (idx < ir.length) re[i] = ir[idx] * hann[i];
+      }
+      fft(re, im, false);
+      for (let k = 1; k < half; k++) mags[k] = Math.hypot(re[k], im[k]);
+
+      for (let b = 0; b < freqBins; b++) {
+        const [k0, k1] = binRanges[b];
+        let sum = 0;
+        for (let k = k0; k <= k1; k++) sum += mags[k];
+        const avg = sum / (k1 - k0 + 1);
+        if (avg > globalPeak) globalPeak = avg;
+        rawDb[t * freqBins + b] = avg;
+      }
+    }
+
+    const grid = new Float32Array(timeSlices * freqBins);
+    const minDb = -72;
+    for (let i = 0; i < rawDb.length; i++) {
+      const db = 20 * Math.log10(Math.max(1e-7, rawDb[i] / globalPeak));
+      grid[i] = Math.max(0, Math.min(1, (db - minDb) / -minDb));
+    }
+    return { timeSlices, freqBins, durationSec, grid };
+  }
+
   return {
     generateLogSweep, deconvolve, applyCalibration, analyze, classifyTag,
     interpolateStereoIR, synthesizeStereoRoomIR, synthesizeAudition,
-    encodeWAV, extractLiveVisuals
+    encodeWAV, extractLiveVisuals, computeIRSpectrogram
   };
 })();

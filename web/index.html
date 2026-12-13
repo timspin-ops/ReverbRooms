@@ -19,7 +19,7 @@
 
     <main class="content">
       <!-- TAB 1: CAPTURE -->
-      <section id="tab-capture" class="tab-panel active">
+      <section id="tab-capture" class="tab-panel">
         <div class="card route-card">
           <div class="route-row">
             <div>
@@ -96,29 +96,31 @@
       </section>
 
       <!-- TAB 3: LIVE ROOM -->
-      <section id="tab-live" class="tab-panel">
+      <section id="tab-live" class="tab-panel active">
         <div class="card holo-card">
           <div class="card-head">
-            <h2 class="cyan">3D Holographic Acoustic Field</h2>
+            <h2 class="cyan">3D Acoustic Field · STFT Spectrogram &amp; Wave Interference</h2>
             <span id="live-room-name" class="pill-badge">Warm Vocal Studio</span>
           </div>
           <div id="quick-room-chips" class="chip-row"></div>
           <div class="holo-stage">
             <canvas id="holo-canvas" class="holo-canvas"></canvas>
             <div class="holo-hud-top">
-              <span id="holo-telemetry" class="hud-chip">12,500 PTS · 6-WALL RAYS</span>
+              <span id="holo-telemetry" class="hud-chip">72×64 STFT · 96×96 WAVE</span>
               <div class="hud-actions">
-                <button id="btn-holo-pulse" class="hud-btn">⚡ Pulse Wave</button>
-                <button id="btn-holo-reset" class="hud-btn">⟲ Reset 3D</button>
+                <button class="hud-btn" data-preset="Chord">♪ Chord</button>
+                <button class="hud-btn" data-preset="Snare">🥁 Snare</button>
+                <button class="hud-btn" data-preset="Voice">🎙 Voice</button>
+                <button id="btn-holo-pulse" class="hud-btn">⚡ Pulse</button>
+                <button id="btn-holo-reset" class="hud-btn">⟲ Reset</button>
               </div>
             </div>
-            <div class="holo-hud-bottom">Drag to orbit 3D space · Scroll to zoom</div>
+            <div class="holo-hud-bottom">Time (0ms → Tail) × Freq (40Hz → 16kHz) × Energy (dB) · Drag to orbit · Scroll to zoom</div>
           </div>
           <div class="chip-row">
-            <button id="layer-cloud" class="chip selected">Point Cloud</button>
-            <button id="layer-wave" class="chip selected">Wave Interference</button>
-            <button id="layer-rays" class="chip selected">Echo Rays</button>
-            <button id="layer-modes" class="chip selected">Resonance Modes</button>
+            <button id="view-hybrid" class="chip selected">Hybrid X-Ray</button>
+            <button id="view-spectro" class="chip">3D Spectrogram</button>
+            <button id="view-wave" class="chip">Wave Interference</button>
             <button id="layer-orbit" class="chip selected">Auto-Orbit</button>
           </div>
         </div>
@@ -217,9 +219,9 @@
     </main>
 
     <nav class="tabbar">
-      <button class="tab-btn active" data-tab="capture">Capture</button>
+      <button class="tab-btn" data-tab="capture">Capture</button>
       <button class="tab-btn" data-tab="dynamics">Dynamics</button>
-      <button class="tab-btn" data-tab="live">Live Room</button>
+      <button class="tab-btn active" data-tab="live">Live Room</button>
       <button class="tab-btn" data-tab="rooms">Rooms</button>
     </nav>
   </div>
