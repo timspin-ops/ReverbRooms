@@ -28,5 +28,6 @@ targets:
         NSBluetoothAlwaysUsageDescription: ReverbRooms connects to your Bluetooth speaker to play acoustic test sweeps.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
