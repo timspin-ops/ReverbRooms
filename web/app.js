@@ -3,6 +3,7 @@ import {
   drawWaveOrb, drawWaterfall3D, drawETCRadar,
   drawFrequencyResonance, drawFloorplan, drawLiveOutputMeter
 } from './visualizers.js';
+import { HoloAcousticEngine } from './holo3d.js';
 
 const STORAGE_KEY = 'reverbrooms_web_v2';
 const PRESET_SPOTS = [
@@ -58,6 +59,7 @@ let holdRecStream = null;
 let holdRecSrc = null;
 let holdRecNode = null;
 let holdChunks = [];
+let holoEngine = null;
 
 const el = (id) => document.getElementById(id);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
@@ -192,6 +194,7 @@ function syncConvolverIR() {
   buf.copyToChannel(stereo.left, 0);
   buf.copyToChannel(stereo.right, 1);
   convolverNode.buffer = buf;
+  if (holoEngine) holoEngine.setRoom(room);
 }
 
 async function refreshMicList() {
@@ -355,6 +358,7 @@ async function triggerAudition(preset) {
   src.buffer = buf;
   src.connect(masterBus);
   state.isPlayingAudio = true;
+  if (holoEngine) holoEngine.triggerPulse(1.2);
   src.onended = () => { state.isPlayingAudio = state.isLiveMic || Boolean(activeFileSource); };
   src.start();
 }
@@ -515,6 +519,7 @@ function stopHoldTalk() {
     src.buffer = buf;
     src.connect(masterBus);
     state.isPlayingAudio = true;
+    if (holoEngine) holoEngine.triggerPulse(1.3);
     src.onended = () => { state.isPlayingAudio = state.isLiveMic || Boolean(activeFileSource); };
     src.start();
   }
@@ -604,6 +609,33 @@ function renderUI() {
     });
   }
 
+  // Quick room switcher pills on Live Room tab
+  const qChips = el('quick-room-chips');
+  if (qChips) {
+    qChips.innerHTML = '';
+    state.rooms.forEach((r) => {
+      const btn = document.createElement('button');
+      btn.className = `chip${r.id === room?.id ? ' selected' : ''}`;
+      btn.textContent = r.name;
+      btn.onclick = () => {
+        state.selectedRoomId = r.id;
+        saveStore();
+        syncConvolverIR();
+        if (holoEngine) { holoEngine.setRoom(r); holoEngine.triggerPulse(1.0); }
+        renderUI();
+      };
+      qChips.appendChild(btn);
+    });
+  }
+  if (holoEngine && room) {
+    holoEngine.setRoom(room);
+    const avgRT = room.positions?.length
+      ? (room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length).toFixed(2)
+      : '0.00';
+    el('holo-telemetry').textContent = `12,500 PTS · RT60 ${avgRT}s · 6-WALL RAYS`;
+  }
+
+  // Rooms list
   const list = el('rooms-list');
   list.innerHTML = '';
   state.rooms.forEach((r) => {
@@ -685,6 +717,37 @@ function bindEvents() {
   bindSlider('sl-damp', 'val-damp', 'damping', true);
   bindSlider('sl-width', 'val-width', 'stereoWidth', true);
 
+  el('sl-height').oninput = (e) => {
+    const v = parseFloat(e.target.value);
+    el('val-height').textContent = `${Math.round(v * 100)}%`;
+    if (holoEngine) holoEngine.setListenerHeight(v);
+  };
+
+  // 3D Holo Layer Toggles & Actions
+  const bindLayerBtn = (id, key) => {
+    el(id).onclick = () => {
+      if (!holoEngine) return;
+      if (key === 'orbit') {
+        holoEngine.autoOrbit = !holoEngine.autoOrbit;
+        el(id).classList.toggle('selected', holoEngine.autoOrbit);
+        return;
+      }
+      holoEngine.layers[key] = !holoEngine.layers[key];
+      el(id).classList.toggle('selected', holoEngine.layers[key]);
+    };
+  };
+  bindLayerBtn('layer-cloud', 'cloud');
+  bindLayerBtn('layer-wave', 'wave');
+  bindLayerBtn('layer-rays', 'rays');
+  bindLayerBtn('layer-modes', 'modes');
+  bindLayerBtn('layer-orbit', 'orbit');
+
+  el('btn-holo-pulse').onclick = () => {
+    if (holoEngine) holoEngine.triggerPulse(1.4);
+    triggerAudition('Snare');
+  };
+  el('btn-holo-reset').onclick = () => { if (holoEngine) holoEngine.resetView(); };
+
   el('btn-export-wav').onclick = () => {
     const room = getSelectedRoom();
     if (!room) return;
@@ -737,6 +800,18 @@ function startAnimationLoop() {
       const activeOut = state.isPlayingAudio || state.outputLevel > 0.01;
       el('live-state-pill').textContent = activeOut ? 'Active Reverb Tail' : 'Idle';
       drawLiveOutputMeter(el('live-output-canvas'), outFreqBins ? Array.from(outFreqBins).slice(0, 48) : null, outWaveBins, activeOut, t);
+
+      if (holoEngine) {
+        let bass = 0, mid = 0, high = 0;
+        if (outFreqBins && activeOut) {
+          for (let i = 0; i < 6; i++) bass += outFreqBins[i];
+          for (let i = 6; i < 24; i++) mid += outFreqBins[i];
+          for (let i = 24; i < 64; i++) high += outFreqBins[i];
+          bass /= 6 * 255; mid /= 18 * 255; high /= 40 * 255;
+        }
+        holoEngine.updateAudio(bass, mid, high, state.outputLevel * 2.2);
+        holoEngine.render(t);
+      }
     }
     requestAnimationFrame(frame);
   };
@@ -744,6 +819,8 @@ function startAnimationLoop() {
 }
 
 loadStore();
+holoEngine = new HoloAcousticEngine(el('holo-canvas'));
+holoEngine.setRoom(getSelectedRoom());
 bindEvents();
 refreshMicList();
 renderUI();
