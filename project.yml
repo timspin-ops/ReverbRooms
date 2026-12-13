@@ -17,11 +17,13 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.reverbrooms.app
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Sources/Info.plist
       properties:
         UILaunchScreen: {}
         CFBundleDisplayName: ReverbRooms
+        ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: ReverbRooms uses the iPhone microphone to calibrate your speaker and measure room acoustics.
         NSBluetoothAlwaysUsageDescription: ReverbRooms connects to your Bluetooth speaker to play acoustic test sweeps.
         UISupportedInterfaceOrientations:

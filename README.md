@@ -13,6 +13,19 @@ Native iOS SwiftUI + Accelerate (`vDSP`) app—plus a full-parity **PC Browser S
 2. Open the **Actions** tab and run/wait for the **iOS Build** workflow (`macos-15` + `xcodegen`).
 3. Download the `ReverbRooms-unsigned-ipa` artifact (`ReverbRooms-unsigned.ipa`) and sign/sideload it to your iPhone (e.g. AltStore, Sideloadly, or your Apple Developer signing tool).
 
+## Deploy to TestFlight (GitHub Actions)
+
+1. Register an app record in **App Store Connect** matching your Bundle ID (default `com.reverbrooms.app`, or set `APP_BUNDLE_ID`).
+2. In your GitHub repo (**Settings → Secrets and variables → Actions**), add:
+   - `APPLE_TEAM_ID` — 10-character Apple Developer Team ID
+   - `APP_STORE_CONNECT_KEY_ID` — App Store Connect API Key ID
+   - `APP_STORE_CONNECT_ISSUER_ID` — App Store Connect Issuer ID
+   - `APP_STORE_CONNECT_API_KEY_P8` — contents (or base64) of your `.p8` key
+   - `BUILD_CERTIFICATE_BASE64` — base64-encoded Apple Distribution `.p12` certificate
+   - `P12_PASSWORD` — password for the `.p12` certificate
+   - Optional: `PROVISIONING_PROFILE_BASE64` (App Store Distribution `.mobileprovision`, otherwise Xcode uses Automatic Signing) and `APP_BUNDLE_ID`
+3. Open **Actions → Deploy to TestFlight → Run workflow**.
+
 ## Capture Workflow
 
 1. **Connect Bluetooth Speaker** (uses A2DP playback + built-in iPhone `.measurement` mic to avoid HFP call-quality degradation).
