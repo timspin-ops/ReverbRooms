@@ -2,7 +2,7 @@ import Accelerate
 import Foundation
 import os
 
-final class PartitionedConvolver {
+final class PartitionedConvolver: @unchecked Sendable {
     let blockSize = 512
     let fftSize = 1024
     let log2n: vDSP_Length = 10
@@ -263,7 +263,7 @@ enum AuditionPreset: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-final class AuditionSoundGenerator {
+final class AuditionSoundGenerator: @unchecked Sendable {
     private var lock = os_unfair_lock_s()
     private var buffer: [Float] = []
     private var cursor: Int = 0

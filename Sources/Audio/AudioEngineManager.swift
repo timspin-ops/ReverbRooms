@@ -3,7 +3,7 @@ import AVFoundation
 import Foundation
 import os
 
-final class LockFreeRingBuffer {
+final class LockFreeRingBuffer: @unchecked Sendable {
     private var lock = os_unfair_lock_s()
     private var storage: [Float]
     private var readIdx = 0
@@ -45,6 +45,67 @@ final class LockFreeRingBuffer {
     }
 }
 
+final class AtomicBoolFlag: @unchecked Sendable {
+    private var lock = os_unfair_lock_s()
+    private var value: Bool = false
+
+    func get() -> Bool {
+        os_unfair_lock_lock(&lock)
+        let v = value
+        os_unfair_lock_unlock(&lock)
+        return v
+    }
+
+    func set(_ newValue: Bool) {
+        os_unfair_lock_lock(&lock)
+        value = newValue
+        os_unfair_lock_unlock(&lock)
+    }
+}
+
+final class SampleAccumulator: @unchecked Sendable {
+    private var lock = os_unfair_lock_s()
+    private var samples: [Float]
+
+    init(capacity: Int) {
+        self.samples = []
+        self.samples.reserveCapacity(capacity)
+    }
+
+    func append(_ chunk: [Float]) {
+        os_unfair_lock_lock(&lock)
+        samples.append(contentsOf: chunk)
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func drain() -> [Float] {
+        os_unfair_lock_lock(&lock)
+        let out = samples
+        samples.removeAll(keepingCapacity: false)
+        os_unfair_lock_unlock(&lock)
+        return out
+    }
+}
+
+final class AudioScratchBuffers: @unchecked Sendable {
+    let capacity: Int
+    let monoIn: UnsafeMutablePointer<Float>
+    let micChunk: UnsafeMutablePointer<Float>
+
+    init(capacity: Int = 4096) {
+        self.capacity = capacity
+        self.monoIn = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
+        self.monoIn.initialize(repeating: 0, count: capacity)
+        self.micChunk = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
+        self.micChunk.initialize(repeating: 0, count: capacity)
+    }
+
+    deinit {
+        monoIn.deallocate()
+        micChunk.deallocate()
+    }
+}
+
 @MainActor
 final class AudioEngineManager: ObservableObject {
     @Published var outputRouteName: String = "iPhone Speaker"
@@ -67,12 +128,11 @@ final class AudioEngineManager: ObservableObject {
     private let convolver = PartitionedConvolver()
     private let auditionGen = AuditionSoundGenerator()
     private let micRingBuffer = LockFreeRingBuffer()
-    private var liveMicFlag: Int32 = 0
+    private let liveMicFlag = AtomicBoolFlag()
+    private let scratchBuffers = AudioScratchBuffers()
     private var activeSampleRate: Double = 48_000
-    private var liveMonoPtr: UnsafeMutablePointer<Float>?
-    private var liveMicPtr: UnsafeMutablePointer<Float>?
 
-    private var routeObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var routeObserver: NSObjectProtocol?
 
     init() {
         configureSession()
@@ -92,8 +152,6 @@ final class AudioEngineManager: ObservableObject {
         if let obs = routeObserver {
             NotificationCenter.default.removeObserver(obs)
         }
-        liveMonoPtr?.deallocate()
-        liveMicPtr?.deallocate()
     }
 
     func configureSession() {
@@ -188,10 +246,7 @@ final class AudioEngineManager: ObservableObject {
 
             captureEngine.connect(player, to: captureEngine.mainMixerNode, format: playFormat)
 
-            let recordedLock = os_unfair_lock_t.allocate(capacity: 1)
-            recordedLock.initialize(to: os_unfair_lock_s())
-            var recordedSamples: [Float] = []
-            recordedSamples.reserveCapacity(Int(totalDuration * sampleRate))
+            let accumulator = SampleAccumulator(capacity: Int(totalDuration * sampleRate))
 
             input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
                 guard let ch = buffer.floatChannelData?[0] else { return }
@@ -199,9 +254,7 @@ final class AudioEngineManager: ObservableObject {
                 var chunk = [Float](repeating: 0, count: count)
                 for i in 0..<count { chunk[i] = ch[i] }
 
-                os_unfair_lock_lock(recordedLock)
-                recordedSamples.append(contentsOf: chunk)
-                os_unfair_lock_unlock(recordedLock)
+                accumulator.append(chunk)
 
                 let visual = Self.extractLiveVisuals(from: chunk)
                 Task { @MainActor [weak self] in
@@ -217,7 +270,6 @@ final class AudioEngineManager: ObservableObject {
                 player.play()
             } catch {
                 input.removeTap(onBus: 0)
-                recordedLock.deallocate()
                 isRecordingSweep = false
                 statusMessage = "Capture start failed: \(error.localizedDescription)"
                 return
@@ -234,10 +286,7 @@ final class AudioEngineManager: ObservableObject {
             input.removeTap(onBus: 0)
             captureEngine.stop()
 
-            os_unfair_lock_lock(recordedLock)
-            let captured = recordedSamples
-            os_unfair_lock_unlock(recordedLock)
-            recordedLock.deallocate()
+            let captured = accumulator.drain()
 
             statusMessage = "Deconvolving impulse response..."
 
@@ -270,7 +319,8 @@ final class AudioEngineManager: ObservableObject {
         let positions = room.positions
         let lx = room.listenerX
         let ly = room.listenerY
-        Task.detached(priority: .userInitiated) { [weak self] in
+        let conv = self.convolver
+        Task.detached(priority: .userInitiated) {
             let stereo = AcousticDSP.interpolateStereoIR(
                 positions: positions,
                 listenerX: lx,
@@ -280,7 +330,7 @@ final class AudioEngineManager: ObservableObject {
                 stereoWidth: stereoWidth,
                 sampleRate: sr
             )
-            self?.convolver.loadImpulseResponse(left: stereo.left, right: stereo.right)
+            conv.loadImpulseResponse(left: stereo.left, right: stereo.right)
         }
     }
 
@@ -298,20 +348,11 @@ final class AudioEngineManager: ObservableObject {
         let conv = self.convolver
         let audGen = self.auditionGen
         let ring = self.micRingBuffer
+        let micFlag = self.liveMicFlag
+        let scratch = self.scratchBuffers
 
-        // Pre-allocated unmanaged buffers for zero-alloc, CoW-free real-time audio rendering
-        let scratchCap = 4096
-        liveMonoPtr?.deallocate()
-        liveMicPtr?.deallocate()
-        let monoInPtr = UnsafeMutablePointer<Float>.allocate(capacity: scratchCap)
-        monoInPtr.initialize(repeating: 0, count: scratchCap)
-        let micChunkPtr = UnsafeMutablePointer<Float>.allocate(capacity: scratchCap)
-        micChunkPtr.initialize(repeating: 0, count: scratchCap)
-        liveMonoPtr = monoInPtr
-        liveMicPtr = micChunkPtr
-
-        let src = AVAudioSourceNode(format: stereoFormat) { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
-            let n = min(scratchCap, Int(frameCount))
+        let src = AVAudioSourceNode(format: stereoFormat) { _, _, frameCount, audioBufferList -> OSStatus in
+            let n = min(scratch.capacity, Int(frameCount))
             let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
             guard abl.count >= 2,
                   let outL = abl[0].mData?.assumingMemoryBound(to: Float.self),
@@ -319,10 +360,11 @@ final class AudioEngineManager: ObservableObject {
                 return noErr
             }
 
+            let monoInPtr = scratch.monoIn
+            let micChunkPtr = scratch.micChunk
             audGen.read(into: monoInPtr, count: n)
 
-            let micActive = (self?.liveMicFlag ?? 0) != 0
-            if micActive {
+            if micFlag.get() {
                 ring.pop(into: micChunkPtr, count: n)
                 for i in 0..<n { monoInPtr[i] += micChunkPtr[i] * 0.85 }
             }
@@ -356,16 +398,12 @@ final class AudioEngineManager: ObservableObject {
             sourceNode = nil
         }
         isLiveMonitoring = false
-        liveMicFlag = 0
-        liveMonoPtr?.deallocate()
-        liveMonoPtr = nil
-        liveMicPtr?.deallocate()
-        liveMicPtr = nil
+        liveMicFlag.set(false)
     }
 
     func setLiveMic(_ enabled: Bool) {
         isLiveMicEnabled = enabled
-        liveMicFlag = enabled ? 1 : 0
+        liveMicFlag.set(enabled)
         guard isLiveMonitoring else { return }
         engine.inputNode.removeTap(onBus: 0)
         if enabled {

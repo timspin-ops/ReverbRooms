@@ -357,9 +357,10 @@ enum AcousticDSP {
 
         // 6-band RT60 estimate derived from spectral tilt + broadband RT60
         let bandCenters: [Float] = [125, 250, 500, 1000, 2000, 4000]
+        let logDenom: Float = log10(Float(18000.0 / 40.0))
         var bandRT60: [Float] = []
         for fc in bandCenters {
-            let normIdx = Int(min(63, max(0, (log10(fc / 40.0) / log10(18000.0 / 40.0)) * 63.0)))
+            let normIdx = Int(min(Float(63), max(Float(0), (log10(fc / Float(40.0)) / logDenom) * Float(63.0))))
             let bandDb = spec[normIdx]
             let tiltFactor = max(0.55, min(1.45, 1.0 + (bandDb + 24.0) * 0.015))
             bandRT60.append(max(0.12, min(4.5, rt60 * tiltFactor)))

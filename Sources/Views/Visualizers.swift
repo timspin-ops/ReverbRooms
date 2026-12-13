@@ -51,8 +51,8 @@ struct GlowingWaveOrb: View {
                     let mag = isActive ? CGFloat(spectrum[i]) : CGFloat(0.12 + 0.06 * sin(t * 2.0 + Double(i) * 0.3))
                     let inner = baseRadius * 0.92
                     let outer = inner + mag * baseRadius * 0.85
-                    let p1 = CGPoint(x: center.x + cos(angle) * inner, y: center.y + sin(angle) * inner)
-                    let p2 = CGPoint(x: center.x + cos(angle) * outer, y: center.y + sin(angle) * outer)
+                    let p1 = CGPoint(x: center.x + CGFloat(cos(angle)) * inner, y: center.y + CGFloat(sin(angle)) * inner)
+                    let p2 = CGPoint(x: center.x + CGFloat(cos(angle)) * outer, y: center.y + CGFloat(sin(angle)) * outer)
                     var bar = Path()
                     bar.move(to: p1)
                     bar.addLine(to: p2)
@@ -108,8 +108,8 @@ struct Waterfall3DView: View {
 
                 for b in 0..<bins {
                     let bFrac = CGFloat(b) / CGFloat(bins - 1)
-                    let bandIdx = min(max(0, Int(bFrac * Float(max(1, bandRT60.count) - 1))), max(0, bandRT60.count - 1))
-                    let localRT = bandRT60.isEmpty ? 0.6 : bandRT60[bandIdx]
+                    let bandIdx = min(max(0, Int(Float(bFrac) * Float(max(1, bandRT60.count) - 1))), max(0, bandRT60.count - 1))
+                    let localRT: Float = bandRT60.isEmpty ? 0.6 : bandRT60[bandIdx]
                     let timeSec = Float(depthFrac) * max(0.35, min(1.8, localRT))
                     let decayDb = -60.0 * (timeSec / max(0.2, localRT))
 
@@ -303,8 +303,8 @@ struct WalkableFloorplanView: View {
             GeometryReader { geo in
                 let w = geo.size.width
                 let h = geo.size.height
-                let spkPt = CGPoint(x: speakerX * w, y: speakerY * h)
-                let lstPt = CGPoint(x: listenerX * w, y: listenerY * h)
+                let spkPt = CGPoint(x: CGFloat(speakerX) * w, y: CGFloat(speakerY) * h)
+                let lstPt = CGPoint(x: CGFloat(listenerX) * w, y: CGFloat(listenerY) * h)
 
                 ZStack {
                     Canvas { ctx, size in
@@ -365,7 +365,7 @@ struct WalkableFloorplanView: View {
 
                         // Captured measurement spots
                         for pos in positions {
-                            let pt = CGPoint(x: pos.x * size.width, y: pos.y * size.height)
+                            let pt = CGPoint(x: CGFloat(pos.x) * size.width, y: CGFloat(pos.y) * size.height)
                             let r = CGRect(x: pt.x - 5, y: pt.y - 5, width: 10, height: 10)
                             ctx.fill(Path(ellipseIn: r), with: .color(Theme.amber.opacity(0.85)))
                             ctx.draw(
@@ -409,8 +409,8 @@ struct WalkableFloorplanView: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
-                            let nx = min(0.94, max(0.06, value.location.x / max(1, w)))
-                            let ny = min(0.94, max(0.06, value.location.y / max(1, h)))
+                            let nx = Double(min(0.94, max(0.06, value.location.x / max(1, w))))
+                            let ny = Double(min(0.94, max(0.06, value.location.y / max(1, h))))
                             onMoveListener(nx, ny)
                         }
                 )
