@@ -22,84 +22,128 @@ function setupCanvas(canvas) {
   return { ctx, w, h };
 }
 
-export function drawWaveOrb(canvas, level, spectrum, waveform, isActive, t) {
+export function drawWaveOrb(canvas, level, spectrum, waveform, isActive, t, countdownSec = 0) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const cx = w * 0.5;
-  const cy = h * 0.5;
+  const cx = w * 0.5, cy = h * 0.5;
   const baseR = Math.min(w, h) * 0.27;
-  const energy = Math.max(0.08, level || 0);
+  const energy = Math.max(0.1, level || 0);
 
-  // Outer pulsing rings
-  for (let ring = 0; ring < 4; ring++) {
-    const phase = (t * 0.75 + ring * 0.25) % 1;
-    const r = baseR + phase * baseR * (1.1 + energy * 0.6);
-    const alpha = (1 - phase) * (isActive ? 0.55 : 0.2);
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(38, 224, 245, ${alpha})`;
-    ctx.lineWidth = isActive ? 2 : 1;
-    ctx.stroke();
-  }
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
 
-  // Radial glow
-  const glowR = baseR * (1.35 + energy * 0.45);
-  const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, glowR);
-  grad.addColorStop(0, `rgba(38, 224, 245, ${isActive ? 0.36 : 0.14})`);
-  grad.addColorStop(0.55, `rgba(158, 97, 250, ${isActive ? 0.16 : 0.05})`);
+  // Multi-layered radial plasma glow
+  const glowR = baseR * (1.6 + energy * 0.6);
+  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, glowR);
+  grad.addColorStop(0, `rgba(38, 224, 245, ${isActive ? 0.34 : 0.14})`);
+  grad.addColorStop(0.45, `rgba(158, 97, 250, ${isActive ? 0.20 : 0.07})`);
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
   ctx.fill();
 
-  // Circular spectrum bars
-  const barCount = Math.max(1, spectrum.length);
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 2.4;
-  for (let i = 0; i < barCount; i++) {
-    const ang = (i / barCount) * Math.PI * 2 - Math.PI / 2;
-    const mag = isActive ? spectrum[i] : 0.12 + 0.06 * Math.sin(t * 2 + i * 0.3);
-    const inner = baseR * 0.92;
-    const outer = inner + mag * baseR * 0.85;
+  // Pulsing concentric wave rings
+  for (let ring = 0; ring < 4; ring++) {
+    const phase = (t * (isActive ? 0.95 : 0.45) + ring * 0.25) % 1;
+    const r = baseR * 0.85 + phase * baseR * (1.2 + energy * 0.7);
+    const alpha = (1 - phase) * (isActive ? 0.6 : 0.22);
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
-    ctx.lineTo(cx + Math.cos(ang) * outer, cy + Math.sin(ang) * outer);
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(38,224,245,0.85)' : 'rgba(158,97,250,0.85)';
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = ring % 2 === 0 ? `rgba(38,224,245,${alpha})` : `rgba(158,97,250,${alpha})`;
+    ctx.lineWidth = isActive ? 2.2 : 1.1;
     ctx.stroke();
   }
 
-  // Core waveform ribbon
+  // Dual counter-rotating organic harmonic ribbons
+  for (let layer = 0; layer < 2; layer++) {
+    const dir = layer === 0 ? 1 : -1;
+    ctx.beginPath();
+    const pts = 72;
+    for (let i = 0; i <= pts; i++) {
+      const a = (i / pts) * Math.PI * 2;
+      const specIdx = i % Math.max(1, spectrum.length);
+      const specBoost = isActive ? spectrum[specIdx] * 18 : 0;
+      const wobble = Math.sin(a * (3 + layer * 2) + t * 2.5 * dir) * (4 + energy * 14) + specBoost;
+      const r = baseR * (0.94 + layer * 0.08) + wobble;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = layer === 0 ? 'rgba(38,224,245,0.75)' : 'rgba(51,235,163,0.55)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Radial neon spectrum petals
+  const barCount = Math.max(1, spectrum.length);
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < barCount; i++) {
+    const ang = (i / barCount) * Math.PI * 2 - Math.PI / 2;
+    const mag = isActive ? spectrum[i] : 0.10 + 0.06 * Math.sin(t * 2.4 + i * 0.35);
+    const inner = baseR * 0.96;
+    const outer = inner + mag * baseR * 0.88;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
+    ctx.lineTo(cx + Math.cos(ang) * outer, cy + Math.sin(ang) * outer);
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(51,235,163,0.8)' : (i % 2 === 0 ? 'rgba(38,224,245,0.85)' : 'rgba(158,97,250,0.85)');
+    ctx.stroke();
+  }
+
+  // Core glowing waveform
   const wCount = Math.max(2, waveform.length);
-  const waveW = baseR * 1.4;
+  const waveW = baseR * 1.45;
   ctx.beginPath();
   for (let i = 0; i < wCount; i++) {
-    const frac = i / (wCount - 1);
-    const x = cx - waveW * 0.5 + frac * waveW;
-    const sample = isActive ? waveform[i] : Math.sin(t * 4 + i * 0.25) * 0.15;
-    const y = cy + sample * baseR * 0.42;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+    const x = cx - waveW * 0.5 + (i / (wCount - 1)) * waveW;
+    const s = isActive ? waveform[i] : Math.sin(t * 4.2 + i * 0.25) * 0.14;
+    const y = cy + s * baseR * 0.44;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.2;
   ctx.stroke();
+  ctx.restore();
+
+  // Countdown ring when user is walking to position
+  if (countdownSec > 0) {
+    ctx.save();
+    ctx.strokeStyle = THEME.amber;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseR * 0.72, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (countdownSec % 1 || 1));
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 export function drawWaterfall3D(canvas, spectrumDb, bandRT60) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const slices = 14;
+  const slices = 22;
   const bins = Math.max(8, spectrumDb.length);
-  const leftMargin = 14;
-  const usableW = w - 28;
-  const depthX = 34;
-  const depthY = h * 0.34;
-  const baseBottom = h - 18;
+  const leftMargin = 16;
+  const usableW = w - 32;
+  const depthX = 42;
+  const depthY = h * 0.36;
+  const baseBottom = h - 22;
+  const sliceW = usableW - depthX * 0.85;
+
+  // Perspective floor grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const f = g / 4;
+    ctx.beginPath();
+    ctx.moveTo(leftMargin + f * sliceW, baseBottom);
+    ctx.lineTo(leftMargin + depthX + f * sliceW, baseBottom - depthY);
+    ctx.stroke();
+  }
 
   for (let s = slices - 1; s >= 0; s--) {
     const depthFrac = s / (slices - 1);
     const xOff = leftMargin + depthFrac * depthX;
     const yBase = baseBottom - depthFrac * depthY;
-    const sliceW = usableW - depthX * 0.8;
 
     ctx.beginPath();
     ctx.moveTo(xOff, yBase);
@@ -108,48 +152,52 @@ export function drawWaterfall3D(canvas, spectrumDb, bandRT60) {
       const bFrac = b / (bins - 1);
       const bandIdx = Math.min(Math.max(0, Math.floor(bFrac * ((bandRT60.length || 1) - 1))), (bandRT60.length || 1) - 1);
       const localRT = bandRT60.length ? bandRT60[bandIdx] : 0.6;
-      const timeSec = depthFrac * Math.max(0.35, Math.min(1.8, localRT));
+      const timeSec = depthFrac * Math.max(0.4, Math.min(2.6, localRT));
       const decayDb = -60 * (timeSec / Math.max(0.2, localRT));
       const rawDb = spectrumDb[Math.min(b, spectrumDb.length - 1)];
-      const levelDb = Math.max(-80, Math.min(0, rawDb + decayDb * 0.48));
+      const levelDb = Math.max(-80, Math.min(0, rawDb + decayDb * 0.45));
       const norm = (levelDb + 80) / 80;
       const x = xOff + bFrac * sliceW;
-      const y = yBase - norm * (h * 0.44);
+      const y = yBase - norm * (h * 0.45);
       pts.push([x, y]);
       ctx.lineTo(x, y);
     }
     ctx.lineTo(xOff + sliceW, yBase);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(10, 13, 23, 0.88)';
+
+    const skirtGrad = ctx.createLinearGradient(0, yBase - h * 0.45, 0, yBase);
+    skirtGrad.addColorStop(0, `rgba(38,224,245,${0.18 - depthFrac * 0.14})`);
+    skirtGrad.addColorStop(1, 'rgba(10,13,23,0.92)');
+    ctx.fillStyle = skirtGrad;
     ctx.fill();
 
     ctx.beginPath();
     pts.forEach(([x, y], idx) => (idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-    const hue = 187 + depthFrac * 86;
-    const light = 65 - depthFrac * 22;
-    ctx.strokeStyle = `hsla(${hue}, 88%, ${light}%, ${0.92 - depthFrac * 0.45})`;
-    ctx.lineWidth = s === 0 ? 2.2 : 1.3;
+    const hue = 175 + depthFrac * 95;
+    ctx.strokeStyle = `hsla(${hue}, 92%, ${66 - depthFrac * 24}%, ${0.95 - depthFrac * 0.45})`;
+    ctx.lineWidth = s === 0 ? 2.4 : 1.25;
     ctx.stroke();
   }
+
+  // Frequency axis markers
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.font = '500 10px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  [['60Hz', 0.05], ['250Hz', 0.28], ['1kHz', 0.52], ['4kHz', 0.76], ['16kHz', 0.96]].forEach(([lbl, frac]) => {
+    ctx.fillText(lbl, leftMargin + frac * sliceW, h - 5);
+  });
 }
 
 export function drawETCRadar(canvas, etcEnvelope, reflections) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const padX = 12;
-  const padY = 18;
-  const plotW = w - padX * 2;
-  const plotH = h - padY * 2;
+  const padX = 14, padY = 18, plotW = w - padX * 2, plotH = h - padY * 2;
 
   ctx.strokeStyle = 'rgba(255,255,255,0.06)';
   ctx.lineWidth = 1;
   for (let step = 0; step <= 4; step++) {
     const y = padY + (step / 4) * plotH;
-    ctx.beginPath();
-    ctx.moveTo(padX, y);
-    ctx.lineTo(w - padX, y);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(w - padX, y); ctx.stroke();
   }
-
   if (!etcEnvelope || etcEnvelope.length < 2) return;
 
   ctx.beginPath();
@@ -166,193 +214,207 @@ export function drawETCRadar(canvas, etcEnvelope, reflections) {
   ctx.closePath();
 
   const grad = ctx.createLinearGradient(0, padY, 0, padY + plotH);
-  grad.addColorStop(0, 'rgba(38,224,245,0.35)');
-  grad.addColorStop(1, 'rgba(158,97,250,0.04)');
+  grad.addColorStop(0, 'rgba(38,224,245,0.42)');
+  grad.addColorStop(1, 'rgba(158,97,250,0.03)');
   ctx.fillStyle = grad;
   ctx.fill();
 
   ctx.beginPath();
   pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.strokeStyle = THEME.cyan;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.2;
   ctx.stroke();
 
   ctx.font = '600 10px ui-monospace, monospace';
   ctx.textAlign = 'center';
   for (const peak of reflections || []) {
     const x = padX + Math.max(0, Math.min(1, peak.timeMs / 600)) * plotW;
-    const norm = Math.max(0, Math.min(1, (peak.amplitudeDb + 80) / 80));
-    const y = padY + (1 - norm) * plotH;
-
+    const y = padY + (1 - Math.max(0, Math.min(1, (peak.amplitudeDb + 80) / 80))) * plotH;
+    ctx.save();
+    ctx.shadowColor = THEME.amber; ctx.shadowBlur = 8;
     ctx.fillStyle = THEME.amber;
-    ctx.beginPath();
-    ctx.arc(x, y, 4, 0, Math.PI * 2);
-    ctx.fill();
-
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = THEME.amber;
     ctx.fillText(`${peak.distanceMeters.toFixed(1)}m`, Math.min(w - 26, Math.max(26, x)), Math.max(12, y - 9));
   }
 }
 
 export function drawFrequencyResonance(canvas, spectrumDb) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const pad = 10;
-  const plotW = w - pad * 2;
-  const plotH = h - pad * 2;
+  const pad = 10, plotW = w - pad * 2, plotH = h - pad * 2;
   if (!spectrumDb || spectrumDb.length < 2) return;
 
   const grad = ctx.createLinearGradient(pad, 0, w - pad, 0);
-  grad.addColorStop(0, THEME.violet);
-  grad.addColorStop(0.5, THEME.cyan);
-  grad.addColorStop(1, THEME.mint);
+  grad.addColorStop(0, THEME.violet); grad.addColorStop(0.5, THEME.cyan); grad.addColorStop(1, THEME.mint);
 
   let maxIdx = 0;
   ctx.beginPath();
   spectrumDb.forEach((db, i) => {
     if (db > spectrumDb[maxIdx]) maxIdx = i;
     const x = pad + (i / (spectrumDb.length - 1)) * plotW;
-    const norm = Math.max(0, Math.min(1, (db + 80) / 80));
-    const y = pad + (1 - norm) * plotH;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+    const y = pad + (1 - Math.max(0, Math.min(1, (db + 80) / 80))) * plotH;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   });
   ctx.strokeStyle = grad;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.5;
   ctx.lineCap = 'round';
   ctx.stroke();
 
   const mx = pad + (maxIdx / (spectrumDb.length - 1)) * plotW;
   const my = pad + (1 - Math.max(0, Math.min(1, (spectrumDb[maxIdx] + 80) / 80))) * plotH;
   ctx.fillStyle = THEME.mint;
-  ctx.beginPath();
-  ctx.arc(mx, my, 4.5, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(mx, my, 4.5, 0, Math.PI * 2); ctx.fill();
 }
 
 function wallIntersection(mirror, listener, wallIdx, w, h) {
-  const dx = listener.x - mirror.x;
-  const dy = listener.y - mirror.y;
-  if (wallIdx === 0 && Math.abs(dx) > 1) {
-    const t = -mirror.x / dx;
-    const y = mirror.y + t * dy;
-    return t > 0 && t < 1 && y >= 0 && y <= h ? { x: 0, y } : null;
-  }
-  if (wallIdx === 1 && Math.abs(dx) > 1) {
-    const t = (w - mirror.x) / dx;
-    const y = mirror.y + t * dy;
-    return t > 0 && t < 1 && y >= 0 && y <= h ? { x: w, y } : null;
-  }
-  if (wallIdx === 2 && Math.abs(dy) > 1) {
-    const t = -mirror.y / dy;
-    const x = mirror.x + t * dx;
-    return t > 0 && t < 1 && x >= 0 && x <= w ? { x, y: 0 } : null;
-  }
-  if (wallIdx === 3 && Math.abs(dy) > 1) {
-    const t = (h - mirror.y) / dy;
-    const x = mirror.x + t * dx;
-    return t > 0 && t < 1 && x >= 0 && x <= w ? { x, y: h } : null;
-  }
+  const dx = listener.x - mirror.x, dy = listener.y - mirror.y;
+  if (wallIdx === 0 && Math.abs(dx) > 1) { const t = -mirror.x / dx, y = mirror.y + t * dy; return t > 0 && t < 1 && y >= 0 && y <= h ? { x: 0, y } : null; }
+  if (wallIdx === 1 && Math.abs(dx) > 1) { const t = (w - mirror.x) / dx, y = mirror.y + t * dy; return t > 0 && t < 1 && y >= 0 && y <= h ? { x: w, y } : null; }
+  if (wallIdx === 2 && Math.abs(dy) > 1) { const t = -mirror.y / dy, x = mirror.x + t * dx; return t > 0 && t < 1 && x >= 0 && x <= w ? { x, y: 0 } : null; }
+  if (wallIdx === 3 && Math.abs(dy) > 1) { const t = (h - mirror.y) / dy, x = mirror.x + t * dx; return t > 0 && t < 1 && x >= 0 && x <= w ? { x, y: h } : null; }
   return null;
 }
 
-export function drawFloorplan(canvas, room, isPlaying, t) {
+export function drawFloorplan(canvas, room, isPlaying, outputLevel, t) {
   const { ctx, w, h } = setupCanvas(canvas);
   const spk = { x: room.speakerX * w, y: room.speakerY * h };
   const lst = { x: room.listenerX * w, y: room.listenerY * h };
+  const audioBoost = isPlaying ? Math.min(1, (outputLevel || 0) * 1.8) : 0;
 
-  // Grid
+  // Standing-wave corner bass pressure glow
+  [[0, 0], [w, 0], [0, h], [w, h]].forEach(([cx, cy]) => {
+    const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, 90 + audioBoost * 50);
+    g.addColorStop(0, `rgba(158, 97, 250, ${0.14 + audioBoost * 0.22})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+
+  // Subtle floor grid
   ctx.strokeStyle = 'rgba(255,255,255,0.05)';
   ctx.lineWidth = 1;
-  for (let c = 1; c < 8; c++) {
-    const x = (w * c) / 8;
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
-  }
-  for (let r = 1; r < 6; r++) {
-    const y = (h * r) / 6;
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-  }
+  for (let c = 1; c < 8; c++) { ctx.beginPath(); ctx.moveTo((w * c) / 8, 0); ctx.lineTo((w * c) / 8, h); ctx.stroke(); }
+  for (let r = 1; r < 6; r++) { ctx.beginPath(); ctx.moveTo(0, (h * r) / 6); ctx.lineTo(w, (h * r) / 6); ctx.stroke(); }
 
-  // Acoustic wave rings from speaker
-  for (let i = 0; i < 3; i++) {
-    const prog = (t * (isPlaying ? 0.9 : 0.35) + i / 3) % 1;
-    const r = prog * Math.max(w, h) * 0.85;
+  // Acoustic wave interference rings from speaker
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 4; i++) {
+    const prog = (t * (isPlaying ? 1.15 : 0.35) + i / 4) % 1;
+    const r = prog * Math.max(w, h) * 0.9;
     ctx.beginPath();
     ctx.arc(spk.x, spk.y, r, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(38,224,245,${(1 - prog) * (isPlaying ? 0.36 : 0.14)})`;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = `rgba(38,224,245,${(1 - prog) * (0.14 + audioBoost * 0.45)})`;
+    ctx.lineWidth = 1.6 + audioBoost * 1.6;
     ctx.stroke();
   }
+  ctx.restore();
 
-  // Direct ray
+  // Direct sound path
   ctx.save();
   ctx.setLineDash([5, 4]);
-  ctx.beginPath();
-  ctx.moveTo(spk.x, spk.y);
-  ctx.lineTo(lst.x, lst.y);
-  ctx.strokeStyle = 'rgba(51,235,163,0.6)';
-  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(spk.x, spk.y); ctx.lineTo(lst.x, lst.y);
+  ctx.strokeStyle = 'rgba(51,235,163,0.68)';
+  ctx.lineWidth = 1.8;
   ctx.stroke();
   ctx.restore();
 
-  // 4 First-order image-source wall reflection bounces
+  // 4 First-order image-source wall bounces + animated traveling pulses
   const mirrors = [
-    { x: -spk.x, y: spk.y },
-    { x: 2 * w - spk.x, y: spk.y },
-    { x: spk.x, y: -spk.y },
-    { x: spk.x, y: 2 * h - spk.y }
+    { x: -spk.x, y: spk.y }, { x: 2 * w - spk.x, y: spk.y },
+    { x: spk.x, y: -spk.y }, { x: spk.x, y: 2 * h - spk.y }
   ];
   mirrors.forEach((m, idx) => {
     const b = wallIntersection(m, lst, idx, w, h);
-    if (b) {
-      ctx.beginPath();
-      ctx.moveTo(spk.x, spk.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.lineTo(lst.x, lst.y);
-      ctx.strokeStyle = 'rgba(158,97,250,0.45)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+    if (!b) return;
+    ctx.beginPath(); ctx.moveTo(spk.x, spk.y); ctx.lineTo(b.x, b.y); ctx.lineTo(lst.x, lst.y);
+    ctx.strokeStyle = `rgba(158,97,250,${0.42 + audioBoost * 0.35})`;
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
 
-      ctx.fillStyle = 'rgba(250,173,56,0.8)';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.fillStyle = 'rgba(250,173,56,0.88)';
+    ctx.beginPath(); ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2); ctx.fill();
+
+    // Animated pulse traveling along the bounce ray
+    const pulse = (t * (isPlaying ? 1.4 : 0.45) + idx * 0.22) % 1;
+    const px = pulse < 0.5
+      ? spk.x + (b.x - spk.x) * (pulse * 2)
+      : b.x + (lst.x - b.x) * ((pulse - 0.5) * 2);
+    const py = pulse < 0.5
+      ? spk.y + (b.y - spk.y) * (pulse * 2)
+      : b.y + (lst.y - b.y) * ((pulse - 0.5) * 2);
+    ctx.fillStyle = THEME.cyan;
+    ctx.beginPath(); ctx.arc(px, py, 2.5, 0, Math.PI * 2); ctx.fill();
   });
 
   // Captured spots
   ctx.font = '600 10px system-ui, sans-serif';
   ctx.textAlign = 'center';
   for (const pos of room.positions || []) {
-    const px = pos.x * w;
-    const py = pos.y * h;
+    const px = pos.x * w, py = pos.y * h;
     ctx.fillStyle = THEME.amber;
-    ctx.beginPath();
-    ctx.arc(px, py, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
     ctx.fillText(pos.name, px, py + 14);
   }
 
   // Speaker handle
-  ctx.fillStyle = THEME.card;
-  ctx.strokeStyle = THEME.cyan;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(spk.x, spk.y, 13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = THEME.cyan;
-  ctx.fillText('Speaker', spk.x, spk.y + 24);
+  ctx.fillStyle = THEME.card; ctx.strokeStyle = THEME.cyan; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(spk.x, spk.y, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = THEME.cyan; ctx.fillText('Source', spk.x, spk.y + 24);
 
-  // Draggable Listener handle
+  // Listener handle
   ctx.save();
-  ctx.shadowColor = THEME.mint;
-  ctx.shadowBlur = 14;
+  ctx.shadowColor = THEME.mint; ctx.shadowBlur = 14 + audioBoost * 12;
   ctx.fillStyle = THEME.mint;
-  ctx.beginPath();
-  ctx.arc(lst.x, lst.y, 15, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(lst.x, lst.y, 15, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
-  ctx.fillStyle = '#061014';
-  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.fillStyle = '#061014'; ctx.font = '700 10px system-ui, sans-serif';
   ctx.fillText('YOU', lst.x, lst.y + 3.5);
+
+  // Presence HUD
+  const d = Math.hypot(room.listenerX - room.speakerX, room.listenerY - room.speakerY);
+  const zone = d < 0.28 ? 'Intimate / Direct' : (d < 0.55 ? 'Sweet Spot' : 'Deep Reverb Field');
+  ctx.fillStyle = 'rgba(10,13,23,0.75)';
+  ctx.fillRect(8, 8, 136, 20);
+  ctx.fillStyle = THEME.mint;
+  ctx.font = '600 10px ui-monospace, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(zone, 14, 21);
+}
+
+export function drawLiveOutputMeter(canvas, freqBins, waveformBins, isActive, t) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const barCount = freqBins ? freqBins.length : 48;
+  const barW = w / barCount;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < barCount; i++) {
+    const val = isActive && freqBins ? freqBins[i] / 255 : 0.04 + 0.03 * Math.sin(t * 2 + i * 0.3);
+    const barH = Math.max(3, val * (h * 0.78));
+    const x = i * barW;
+    const y = h - barH;
+    const grad = ctx.createLinearGradient(0, y, 0, h);
+    grad.addColorStop(0, THEME.cyan);
+    grad.addColorStop(0.6, THEME.violet);
+    grad.addColorStop(1, 'rgba(158,97,250,0.12)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x + 1, y, Math.max(2, barW - 2), barH);
+  }
+
+  if (waveformBins && waveformBins.length > 1) {
+    ctx.beginPath();
+    for (let i = 0; i < waveformBins.length; i++) {
+      const x = (i / (waveformBins.length - 1)) * w;
+      const sample = isActive ? (waveformBins[i] - 128) / 128 : 0;
+      const y = h * 0.42 + sample * h * 0.35;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(51, 235, 163, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
