@@ -1,16 +1,18 @@
 import { AcousticDSP, ROOM_PRESETS } from './dsp.js';
 import {
   drawWaterfall3D, drawETCRadar, drawFrequencyResonance,
-  drawFloorplan, drawLiveOutputMeter, drawCaptureComparison, drawPlacementGuide
+  drawFloorplan, drawLiveOutputMeter, drawCaptureComparison,
+  drawPlacementGuide, placementCanvasToAnchor, computeAutoPlacement
 } from './visualizers.js';
 import { HoloAcousticEngine } from './holo3d.js';
 
 const STORAGE_KEY = 'reverbrooms_web_v2';
 const PRESET_SPOTS = [
-  { name: 'Center', x: 0.50, y: 0.58 },
-  { name: 'Near', x: 0.50, y: 0.34 },
-  { name: 'Corner', x: 0.84, y: 0.82 },
-  { name: 'Back Wall', x: 0.50, y: 0.88 }
+  { name: 'Center', x: 0.50, y: 0.50 },
+  { name: 'Near', x: 0.36, y: 0.38 },
+  { name: 'Far Wall', x: 0.90, y: 0.50 },
+  { name: 'Corner', x: 0.88, y: 0.86 },
+  { name: 'Next Room', x: 1.14, y: 0.50 }
 ];
 const WALK_DELAYS = [0, 3, 5, 10];
 
@@ -24,6 +26,7 @@ const state = {
   compareMode: 'overlay', // 'overlay' | 'delta'
   autoGain: true,
   rigMode: 'pc', // 'pc' (move BT speaker, fixed PC mic) | 'iphone' (move iPhone, fixed BT speaker)
+  anchorPos: { x: 0.20, y: 0.26 },
   guideMode: 'Center', // 'STD' | spot name
   sessionPositions: [],
   countdownRemaining: 0,
@@ -430,8 +433,9 @@ async function runSweepCapture(isCalibration) {
       };
       state.status = 'Hardware calibration complete.';
     } else {
+      const solved = computeAutoPlacement(state.anchorPos, state.selectedSpot.name, state.rigMode);
       const pos = {
-        name: state.selectedSpot.name, x: state.selectedSpot.x, y: state.selectedSpot.y,
+        name: state.selectedSpot.name, x: solved.target.x, y: solved.target.y,
         irSamples: Array.from(ir), ...analysis
       };
       const sIdx = state.sessionPositions.findIndex((p) => p.name === pos.name);
@@ -1018,6 +1022,20 @@ function bindEvents() {
   fp.onpointerdown = (e) => { dragging = true; fp.setPointerCapture(e.pointerId); moveListener(e.clientX, e.clientY); };
   fp.onpointermove = (e) => { if (dragging) moveListener(e.clientX, e.clientY); };
   fp.onpointerup = () => { dragging = false; saveStore(); };
+
+  // Draggable fixed PC Mic / BT Speaker anchor inside the placement guide
+  const pc = el('placement-canvas');
+  let dragAnchor = false;
+  pc.onpointerdown = (e) => {
+    dragAnchor = true;
+    pc.setPointerCapture(e.pointerId);
+    state.anchorPos = placementCanvasToAnchor(pc, e.clientX, e.clientY);
+  };
+  pc.onpointermove = (e) => {
+    if (dragAnchor) state.anchorPos = placementCanvasToAnchor(pc, e.clientX, e.clientY);
+  };
+  pc.onpointerup = () => { dragAnchor = false; };
+  pc.onpointercancel = () => { dragAnchor = false; };
 }
 
 function startAnimationLoop() {
@@ -1036,7 +1054,7 @@ function startAnimationLoop() {
 
     if (state.activeTab === 'capture') {
       if (el('placement-canvas')) {
-        drawPlacementGuide(el('placement-canvas'), state.guideMode, state.rigMode, state.isRecording, state.countdownRemaining, t);
+        drawPlacementGuide(el('placement-canvas'), state.guideMode, state.rigMode, state.anchorPos, state.isRecording, state.countdownRemaining, t);
       }
       if (captureHolo) {
         if (capAnalyser && capFreqBins) {
