@@ -806,9 +806,75 @@ export const AcousticDSP = (() => {
     return trimmed;
   }
 
+  function detectRoomResonances(ir, sampleRate = 48000, maxPeaks = 5) {
+    if (!ir || !ir.length) return [];
+    const fftSize = 16384;
+    const re = new Float32Array(fftSize), im = new Float32Array(fftSize);
+    const len = Math.min(ir.length, fftSize);
+    for (let i = 0; i < len; i++) {
+      const win = 0.5 * (1 - Math.cos((2 * Math.PI * i) / Math.max(1, len - 1)));
+      re[i] = ir[i] * win;
+    }
+    fft(re, im, false);
+
+    const kMin = Math.max(2, Math.floor((35 * fftSize) / sampleRate));
+    const kMax = Math.min((fftSize >> 1) - 1, Math.ceil((450 * fftSize) / sampleRate));
+    const dbBins = [];
+    let maxMag = 1e-7;
+    const mags = new Float32Array(kMax + 1);
+    for (let k = kMin; k <= kMax; k++) {
+      mags[k] = Math.hypot(re[k], im[k]);
+      if (mags[k] > maxMag) maxMag = mags[k];
+    }
+    for (let k = kMin; k <= kMax; k++) {
+      dbBins.push({ k, freq: (k * sampleRate) / fftSize, db: 20 * Math.log10(Math.max(1e-6, mags[k] / maxMag)) });
+    }
+
+    const candidates = [];
+    for (let i = 1; i < dbBins.length - 1; i++) {
+      const cur = dbBins[i];
+      if (cur.db > dbBins[i - 1].db && cur.db >= dbBins[i + 1].db) {
+        const slice = dbBins.slice(Math.max(0, i - 8), Math.min(dbBins.length, i + 9)).map((x) => x.db).sort((a, b) => a - b);
+        const medianDb = slice[Math.floor(slice.length / 2)];
+        const prom = cur.db - medianDb;
+        if (prom > 2.0) {
+          const lambdaMeters = 343.0 / cur.freq;
+          const label = cur.freq < 75 ? 'Sub Boom' : (cur.freq < 150 ? 'Muddy Bass' : (cur.freq < 250 ? 'Chest Mode' : 'Low-Mid'));
+          candidates.push({
+            freq: Math.round(cur.freq),
+            db: Number(cur.db.toFixed(1)),
+            prominenceDb: Number(prom.toFixed(1)),
+            lambdaMeters: Number(lambdaMeters.toFixed(2)),
+            halfWaveMeters: Number((lambdaMeters * 0.5).toFixed(2)),
+            label
+          });
+        }
+      }
+    }
+
+    candidates.sort((a, b) => b.prominenceDb - a.prominenceDb);
+    const chosen = [];
+    for (const c of candidates) {
+      if (chosen.every((p) => Math.abs(p.freq - c.freq) >= 12)) {
+        chosen.push(c);
+        if (chosen.length >= maxPeaks) break;
+      }
+    }
+    if (!chosen.length && dbBins.length) {
+      const top = dbBins.reduce((a, b) => (b.db > a.db ? b : a), dbBins[0]);
+      const lambdaMeters = 343.0 / top.freq;
+      chosen.push({
+        freq: Math.round(top.freq), db: Number(top.db.toFixed(1)), prominenceDb: 3.0,
+        lambdaMeters: Number(lambdaMeters.toFixed(2)), halfWaveMeters: Number((lambdaMeters * 0.5).toFixed(2)),
+        label: 'Primary Mode'
+      });
+    }
+    return chosen.sort((a, b) => a.freq - b.freq);
+  }
+
   return {
     generateLogSweep, deconvolve, applyCalibration, analyze, classifyTag,
-    generatePingBurst, extractPingIR, resampleBuffer,
+    generatePingBurst, extractPingIR, resampleBuffer, detectRoomResonances,
     interpolateStereoIR, synthesizeStereoRoomIR, synthesizeAudition,
     encodeWAV, extractLiveVisuals, computeIRSpectrogram
   };

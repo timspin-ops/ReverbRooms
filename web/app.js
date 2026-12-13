@@ -2,7 +2,8 @@ import { AcousticDSP, ROOM_PRESETS } from './dsp.js';
 import {
   drawWaterfall3D, drawETCRadar, drawFrequencyResonance,
   Floorplan3DStage, drawLiveOutputMeter, drawCaptureComparison,
-  drawPlacementGuide, placementCanvasToAnchor, computeAutoPlacement
+  drawPlacementGuide, placementCanvasToAnchor, computeAutoPlacement,
+  drawArchitecturalSplash, drawStandingWaveMap, drawLiveAbsorptionHistory
 } from './visualizers.js';
 import { HoloAcousticEngine } from './holo3d.js';
 
@@ -44,7 +45,18 @@ const state = {
   speakerSafeMode: true,
   isPlayingAudio: false,
   outputLevel: 0,
-  activeTab: 'live'
+  activeTab: 'live',
+  splashVisible: true,
+  resFreqHz: 110,
+  resWarble: false,
+  resRunning: false,
+  resBaselineDb: null,
+  resCurrentDb: -40,
+  resLastSampleMs: 0,
+  absorptionHistory: [],
+  beforeSnapshot: null,
+  detectedModes: [],
+  detectedModesKey: ''
 };
 
 let audioCtx = null;
@@ -73,6 +85,15 @@ let captureHolo = null;
 let floorplan3D = null;
 let capAnalyser = null;
 let capFreqBins = null;
+
+let resOsc = null;
+let resLfo = null;
+let resLfoGain = null;
+let resGain = null;
+let resMicStream = null;
+let resMicSrc = null;
+let resAnalyser = null;
+let resFreqFloat = null;
 
 const el = (id) => document.getElementById(id);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
@@ -293,6 +314,7 @@ function playCueBeep(freq = 880, dur = 0.08) {
 
 async function runSweepCapture(isCalibration) {
   if (state.isRecording) return;
+  stopResonanceTuner();
   state.isRecording = true;
   state.captureProgress = 0;
   state.guideMode = isCalibration ? 'STD' : state.selectedSpot.name;
@@ -644,6 +666,80 @@ function stopHoldTalk() {
   holdChunks = [];
 }
 
+async function startResonanceTuner() {
+  if (state.resRunning) { stopResonanceTuner(); return; }
+  try {
+    if (state.isLiveMic) await setLiveMic(false);
+    await ensureAudioGraph();
+    resMicStream = await getRawMicStream(false);
+    resMicSrc = audioCtx.createMediaStreamSource(resMicStream);
+    resAnalyser = audioCtx.createAnalyser();
+    resAnalyser.fftSize = 4096;
+    resAnalyser.smoothingTimeConstant = 0.55;
+    resFreqFloat = new Float32Array(resAnalyser.frequencyBinCount);
+    resMicSrc.connect(resAnalyser);
+
+    resOsc = audioCtx.createOscillator();
+    resOsc.type = 'sine';
+    resOsc.frequency.value = state.resFreqHz;
+    resGain = audioCtx.createGain();
+    resGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+    resGain.gain.linearRampToValueAtTime(0.20, audioCtx.currentTime + 0.08);
+
+    if (state.resWarble) {
+      resLfo = audioCtx.createOscillator();
+      resLfo.frequency.value = 4.0;
+      resLfoGain = audioCtx.createGain();
+      resLfoGain.gain.value = state.resFreqHz * 0.04;
+      resLfo.connect(resLfoGain);
+      resLfoGain.connect(resOsc.frequency);
+      resLfo.start();
+    }
+
+    resOsc.connect(resGain);
+    resGain.connect(audioCtx.destination);
+    resOsc.start();
+
+    state.resRunning = true;
+    state.resBaselineDb = null;
+    state.absorptionHistory = [];
+    el('btn-res-tone').textContent = '■ Stop Tone + Monitor';
+    el('res-delta-readout').textContent = 'Calibrating 0.0 dB...';
+  } catch (err) {
+    el('res-delta-readout').textContent = `Mic error: ${err.message}`;
+    stopResonanceTuner();
+  }
+}
+
+function stopResonanceTuner() {
+  if (resGain && audioCtx) {
+    try { resGain.gain.linearRampToValueAtTime(0.0001, audioCtx.currentTime + 0.05); } catch {}
+  }
+  setTimeout(() => {
+    try { resOsc?.stop(); resOsc?.disconnect(); } catch {}
+    try { resLfo?.stop(); resLfo?.disconnect(); resLfoGain?.disconnect(); } catch {}
+    try { resGain?.disconnect(); } catch {}
+    resOsc = null; resLfo = null; resLfoGain = null; resGain = null;
+  }, 60);
+  if (resMicSrc) { try { resMicSrc.disconnect(); } catch {} resMicSrc = null; }
+  if (resMicStream) { resMicStream.getTracks().forEach((t) => t.stop()); resMicStream = null; }
+  resAnalyser = null; resFreqFloat = null;
+  state.resRunning = false;
+  if (el('btn-res-tone')) el('btn-res-tone').textContent = '▶ Play Tone + Monitor';
+}
+
+function updateResonanceFrequency(hz) {
+  state.resFreqHz = Math.max(35, Math.min(450, Math.round(hz)));
+  if (el('sl-res-freq')) el('sl-res-freq').value = String(state.resFreqHz);
+  if (el('val-res-freq')) el('val-res-freq').textContent = `${state.resFreqHz}Hz`;
+  if (resOsc && audioCtx) {
+    resOsc.frequency.setTargetAtTime(state.resFreqHz, audioCtx.currentTime, 0.03);
+    if (resLfoGain) resLfoGain.gain.setTargetAtTime(state.resFreqHz * 0.04, audioCtx.currentTime, 0.03);
+    state.resBaselineDb = null;
+    state.absorptionHistory = [];
+  }
+}
+
 function createNewRoom(customName = '', initialPositions = []) {
   const customCount = state.rooms.filter((r) => !r.isDemo).length + 1;
   const cleanName = (customName || '').trim() || `Captured Room ${customCount}`;
@@ -766,6 +862,41 @@ function renderUI() {
       drawWaterfall3D(el('waterfall-canvas'), pos.spectrumDb, pos.bandRT60);
       drawETCRadar(el('etc-canvas'), pos.etcEnvelope, pos.reflections);
       drawFrequencyResonance(el('freq-canvas'), pos.spectrumDb);
+      drawLiveAbsorptionHistory(el('absorption-canvas'), state.absorptionHistory);
+    }
+
+    // Detected resonant standing-wave modes (35..450 Hz)
+    const modeKey = `${room.id}:${room.positions.length}:${pos.rt60.toFixed(2)}`;
+    if (state.detectedModesKey !== modeKey) {
+      state.detectedModesKey = modeKey;
+      const ir = pos.irLeft || pos.irSamples || [];
+      state.detectedModes = AcousticDSP.detectRoomResonances(ir, room.sampleRate || 48000, 5);
+      if (state.detectedModes.length && !state.resRunning) {
+        updateResonanceFrequency(state.detectedModes[0].freq);
+      }
+    }
+    const modeWrap = el('res-mode-chips');
+    if (modeWrap) {
+      modeWrap.innerHTML = '';
+      state.detectedModes.forEach((m) => {
+        const b = document.createElement('button');
+        b.className = `chip${Math.abs(state.resFreqHz - m.freq) <= 3 ? ' selected' : ''}`;
+        b.textContent = `${m.freq}Hz · ${m.label} (+${m.prominenceDb}dB)`;
+        b.onclick = () => {
+          updateResonanceFrequency(m.freq);
+          renderUI();
+        };
+        modeWrap.appendChild(b);
+      });
+    }
+    const baEl = el('before-after-readout');
+    if (baEl && state.beforeSnapshot) {
+      const bassNow = pos.spectrumDb.slice(0, 14).reduce((a, b) => a + b, 0) / 14;
+      const topNow = state.detectedModes[0]?.prominenceDb ?? 0;
+      const dBass = bassNow - state.beforeSnapshot.bassAvg;
+      const dPeak = topNow - state.beforeSnapshot.topProm;
+      baEl.classList.remove('hidden');
+      baEl.textContent = `Before ("${state.beforeSnapshot.roomName}") vs Now ("${room.name}"): Bass Mud ${dBass >= 0 ? '+' : ''}${dBass.toFixed(1)} dB · Top Mode ${dPeak >= 0 ? '+' : ''}${dPeak.toFixed(1)} dB`;
     }
 
     const bands = ['125', '250', '500', '1k', '2k', '4k'];
@@ -837,11 +968,60 @@ function bindEvents() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.onclick = () => {
       state.activeTab = btn.dataset.tab;
+      if (state.activeTab !== 'dynamics' && state.resRunning) stopResonanceTuner();
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${state.activeTab}`));
       renderUI();
     };
   });
+
+  const dismissSplash = () => {
+    if (!state.splashVisible) return;
+    state.splashVisible = false;
+    const ov = el('splash-overlay');
+    if (ov) {
+      ov.classList.add('fade-out');
+      setTimeout(() => { ov.style.display = 'none'; }, 480);
+    }
+  };
+  el('btn-enter-studio').onclick = dismissSplash;
+  setTimeout(dismissSplash, 2600);
+
+  el('sl-res-freq').oninput = (e) => { updateResonanceFrequency(parseFloat(e.target.value)); renderUI(); };
+  el('res-sine').onclick = () => {
+    state.resWarble = false;
+    el('res-sine').classList.add('selected');
+    el('res-warble').classList.remove('selected');
+    if (state.resRunning) { stopResonanceTuner(); setTimeout(startResonanceTuner, 80); }
+  };
+  el('res-warble').onclick = () => {
+    state.resWarble = true;
+    el('res-warble').classList.add('selected');
+    el('res-sine').classList.remove('selected');
+    if (state.resRunning) { stopResonanceTuner(); setTimeout(startResonanceTuner, 80); }
+  };
+  el('btn-res-tone').onclick = startResonanceTuner;
+  el('btn-lock-baseline').onclick = () => {
+    if (state.resRunning) {
+      state.resBaselineDb = state.resCurrentDb;
+      state.absorptionHistory = [0];
+      el('res-delta-readout').textContent = '0.0 dB Locked';
+    }
+  };
+  el('btn-save-before').onclick = () => {
+    const room = getSelectedRoom();
+    const pos = room?.positions?.[0];
+    if (!pos) return;
+    const bassAvg = pos.spectrumDb.slice(0, 14).reduce((a, b) => a + b, 0) / 14;
+    state.beforeSnapshot = {
+      roomName: room.name,
+      bassAvg,
+      topProm: state.detectedModes[0]?.prominenceDb ?? 0
+    };
+    const baEl = el('before-after-readout');
+    baEl.classList.remove('hidden');
+    baEl.textContent = `Saved "Before" baseline for "${room.name}" — now move objects, re-capture, and compare!`;
+  };
 
   el('refresh-mics-btn').onclick = refreshMicList;
   el('btn-calibrate').onmouseenter = () => { if (!state.isRecording) state.guideMode = 'STD'; };
@@ -1058,7 +1238,47 @@ function startAnimationLoop() {
       state.outputLevel = Math.sqrt(sum / outWaveBins.length);
     }
 
-    if (state.activeTab === 'capture') {
+    if (state.splashVisible && el('splash-canvas')) {
+      drawArchitecturalSplash(el('splash-canvas'), t);
+    }
+
+    if (state.activeTab === 'dynamics') {
+      if (el('standing-wave-canvas')) {
+        const room = getSelectedRoom();
+        const rt = room?.positions?.[0]?.rt60 || 0.8;
+        drawStandingWaveMap(el('standing-wave-canvas'), state.resFreqHz, Math.min(0.9, 0.25 + rt * 0.2), t);
+      }
+      if (state.resRunning && resAnalyser && resFreqFloat && audioCtx) {
+        const nowMs = performance.now();
+        if (nowMs - state.resLastSampleMs > 55) {
+          state.resLastSampleMs = nowMs;
+          resAnalyser.getFloatFrequencyData(resFreqFloat);
+          const binHz = audioCtx.sampleRate / 4096;
+          const centerBin = Math.round(state.resFreqHz / binHz);
+          const span = state.resWarble ? 4 : 2;
+          let linSum = 0;
+          for (let k = Math.max(1, centerBin - span); k <= Math.min(resFreqFloat.length - 1, centerBin + span); k++) {
+            linSum += Math.pow(10, resFreqFloat[k] / 10);
+          }
+          const instDb = 10 * Math.log10(Math.max(1e-12, linSum));
+          state.resCurrentDb = state.resCurrentDb < -100 ? instDb : (state.resCurrentDb * 0.72 + instDb * 0.28);
+          if (state.resBaselineDb === null) {
+            state.resBaselineDb = state.resCurrentDb;
+          }
+          const delta = state.resCurrentDb - state.resBaselineDb;
+          state.absorptionHistory.push(delta);
+          if (state.absorptionHistory.length > 90) state.absorptionHistory.shift();
+          const rd = el('res-delta-readout');
+          if (rd) {
+            rd.textContent = delta <= -0.3
+              ? `${delta.toFixed(1)} dB Absorbed`
+              : (delta >= 0.3 ? `+${delta.toFixed(1)} dB Boomier` : '0.0 dB Steady');
+            rd.style.color = delta <= -0.3 ? '#33eba3' : (delta >= 0.3 ? '#faad38' : '#26e0f5');
+          }
+          if (el('absorption-canvas')) drawLiveAbsorptionHistory(el('absorption-canvas'), state.absorptionHistory);
+        }
+      }
+    } else if (state.activeTab === 'capture') {
       if (el('placement-canvas')) {
         drawPlacementGuide(el('placement-canvas'), state.guideMode, state.rigMode, state.anchorPos, state.isRecording, state.countdownRemaining, t);
       }

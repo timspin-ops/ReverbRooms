@@ -7,6 +7,16 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div id="splash-overlay" class="splash-overlay">
+    <canvas id="splash-canvas" class="splash-canvas"></canvas>
+    <div class="splash-content">
+      <div class="splash-badge">ARCHITECTURAL ACOUSTICS · 2035</div>
+      <h1 class="splash-title">ReverbRooms</h1>
+      <p class="splash-sub">Capture real spaces, map 3D standing waves, and tune muddy room resonances live.</p>
+      <button id="btn-enter-studio" class="btn btn-cyan splash-btn">Enter Acoustic Studio →</button>
+    </div>
+  </div>
+
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
@@ -117,6 +127,32 @@
         </div>
         <div class="muted-xs" style="padding:0 4px;">
           Playback convolves the full stereo impulse waveform (every reflection &amp; modal resonance)—not just these summary metrics.
+        </div>
+
+        <div class="card holo-card">
+          <div class="card-head">
+            <h2 class="cyan">Resonance Explorer &amp; Standing-Wave Treatment Tuner</h2>
+            <span id="res-delta-readout" class="pill-badge">Ready</span>
+          </div>
+          <div class="muted-xs">Detected muddy bass / low-mid room modes (35–450 Hz). Tap any mode, play the tone, lock 0.0 dB baseline, and move bass traps or furniture to measure real-time absorption.</div>
+          <div id="res-mode-chips" class="chip-row"></div>
+          <div class="slider-row">
+            <span>Target Freq</span>
+            <input id="sl-res-freq" type="range" min="35" max="450" step="1" value="110" />
+            <span id="val-res-freq" class="mono">110Hz</span>
+          </div>
+          <div class="chip-row">
+            <button id="res-sine" class="chip selected">Pure Sine</button>
+            <button id="res-warble" class="chip">Warble ±4%</button>
+            <button id="btn-res-tone" class="btn-soft">▶ Play Tone + Monitor</button>
+            <button id="btn-lock-baseline" class="btn-soft">Lock Baseline (0.0 dB)</button>
+            <button id="btn-save-before" class="btn-soft">Save "Before" Snapshot</button>
+          </div>
+          <div id="before-after-readout" class="muted-xs hidden"></div>
+          <div class="tuner-grid">
+            <canvas id="standing-wave-canvas" class="viz-canvas"></canvas>
+            <canvas id="absorption-canvas" class="viz-canvas"></canvas>
+          </div>
         </div>
 
         <div class="card">

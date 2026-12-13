@@ -896,3 +896,171 @@ export function drawPlacementGuide(canvas, mode = 'Center', rigMode = 'pc', anch
   ctx.font = '600 11px system-ui, sans-serif';
   ctx.fillText(captions[mode] || captions.Center, w * 0.5, h - 8);
 }
+
+
+export function drawArchitecturalSplash(canvas, t = 0) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const cx = w * 0.5, cy = h * 0.56;
+  const rBase = Math.min(w, h) * 0.34;
+
+  const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, rBase * 1.9);
+  bg.addColorStop(0, 'rgba(38, 224, 245, 0.20)');
+  bg.addColorStop(0.5, 'rgba(158, 97, 250, 0.12)');
+  bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = 'rgba(38, 224, 245, 0.14)';
+  ctx.lineWidth = 1;
+  for (let i = -6; i <= 6; i++) {
+    ctx.beginPath();
+    ctx.moveTo(cx + i * 24, cy + rBase * 0.55);
+    ctx.lineTo(cx + i * 76, h);
+    ctx.stroke();
+  }
+  for (let r = 0; r < 5; r++) {
+    const y = cy + rBase * 0.55 + (r / 4) * (h - (cy + rBase * 0.55));
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+
+  ctx.save();
+  ctx.lineWidth = 1.6;
+  for (let k = 0; k < 3; k++) {
+    const s = 1 - k * 0.22;
+    const archW = rBase * 1.2 * s;
+    const archH = rBase * 1.45 * s;
+    ctx.beginPath();
+    ctx.moveTo(cx - archW, cy + rBase * 0.55);
+    ctx.lineTo(cx - archW, cy - archH * 0.25);
+    ctx.quadraticCurveTo(cx - archW * 0.75, cy - archH * 0.92, cx, cy - archH);
+    ctx.quadraticCurveTo(cx + archW * 0.75, cy - archH * 0.92, cx + archW, cy - archH * 0.25);
+    ctx.lineTo(cx + archW, cy + rBase * 0.55);
+    ctx.strokeStyle = k === 0 ? 'rgba(38,224,245,0.52)' : (k === 1 ? 'rgba(158,97,250,0.45)' : 'rgba(51,235,163,0.40)');
+    ctx.stroke();
+  }
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 4; i++) {
+    const p = (t * 0.55 + i / 4) % 1;
+    const rad = p * rBase * 1.45;
+    ctx.beginPath();
+    ctx.arc(cx, cy - rBase * 0.18, rad, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(38, 224, 245, ${(1 - p) * 0.55})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  ctx.beginPath();
+  for (let i = 0; i <= 80; i++) {
+    const frac = i / 80;
+    const x = cx - rBase * 1.15 + frac * rBase * 2.3;
+    const env = Math.sin(frac * Math.PI);
+    const y = (cy - rBase * 0.18) + Math.sin(frac * 18 - t * 5) * env * 22;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = THEME.mint;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawStandingWaveMap(canvas, freqHz = 110, wallReflect = 0.65, t = 0) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const padX = 14, padT = 22, padB = 24;
+  const rx = padX, ry = padT, rw = w - padX * 2, rh = h - padT - padB;
+
+  const nx = Math.max(1, Math.min(5, Math.round((2 * 4.8 * freqHz) / 343)));
+  const ny = Math.max(1, Math.min(4, Math.round((2 * 3.6 * freqHz) / 343)));
+  const cols = 38, rows = 24;
+  const cw = rw / cols, ch = rh / rows;
+  const pulse = 0.78 + 0.22 * Math.sin(t * 3.2);
+
+  for (let r = 0; r < rows; r++) {
+    const yn = (r + 0.5) / rows;
+    const cy = Math.cos(ny * Math.PI * yn);
+    for (let c = 0; c < cols; c++) {
+      const xn = (c + 0.5) / cols;
+      const cx = Math.cos(nx * Math.PI * xn);
+      const pressure = Math.abs(cx * cy) * pulse;
+      const rr = Math.round(14 + pressure * 236);
+      const gg = Math.round(18 + pressure * (pressure > 0.6 ? 125 : 195));
+      const bb = Math.round(48 + (1 - pressure) * 110 + pressure * 65);
+      ctx.fillStyle = `rgb(${rr}, ${gg}, ${bb})`;
+      ctx.fillRect(rx + c * cw, ry + r * ch, cw + 0.8, ch + 0.8);
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(38,224,245,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(rx, ry, rw, rh);
+
+  ctx.font = '700 9px ui-monospace, monospace';
+  ctx.fillStyle = 'rgba(10,13,23,0.82)';
+  ctx.fillRect(rx + 6, ry + 6, 86, 16);
+  ctx.fillRect(rx + rw - 92, ry + 6, 86, 16);
+  ctx.fillStyle = THEME.amber;
+  ctx.textAlign = 'left';
+  ctx.fillText('TRAP ZONE', rx + 12, ry + 17);
+  ctx.textAlign = 'right';
+  ctx.fillText('TRAP ZONE', rx + rw - 12, ry + 17);
+
+  const lambda = (343 / Math.max(20, freqHz)).toFixed(2);
+  ctx.fillStyle = THEME.cyan;
+  ctx.textAlign = 'left';
+  ctx.fillText(`Mode (${nx}, ${ny}) · ${Math.round(freqHz)} Hz · λ = ${lambda}m`, rx, 14);
+  ctx.fillStyle = 'rgba(238,243,255,0.78)';
+  ctx.textAlign = 'center';
+  ctx.fillText('Bright Amber = High-Pressure Boom · Dark Indigo = Null Valley (Place traps/furniture on Amber)', w * 0.5, h - 6);
+}
+
+export function drawLiveAbsorptionHistory(canvas, historyDb = []) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const padL = 36, padR = 12, padT = 14, padB = 18;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  const midY = padT + plotH * 0.5;
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.font = '500 10px ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  [['+12dB', 0], ['0.0dB', 0.5], ['-12dB', 1]].forEach(([lbl, f]) => {
+    const y = padT + f * plotH;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+    ctx.fillText(lbl, padL - 5, y + 3.5);
+  });
+
+  ctx.save();
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = 'rgba(238,243,255,0.55)';
+  ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(padL + plotW, midY); ctx.stroke();
+  ctx.restore();
+
+  if (!historyDb.length) {
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.textAlign = 'center';
+    ctx.fillText('Press "Play Tone + Monitor" then move furniture/traps to watch live ΔdB', padL + plotW * 0.5, midY - 8);
+    return;
+  }
+
+  const pts = historyDb.map((db, i) => {
+    const x = padL + (i / Math.max(1, historyDb.length - 1)) * plotW;
+    const clamped = Math.max(-12, Math.min(12, db));
+    const y = midY - (clamped / 12) * (plotH * 0.5);
+    return [x, y, clamped];
+  });
+
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], midY);
+  pts.forEach(([x, y]) => ctx.lineTo(x, y));
+  ctx.lineTo(pts[pts.length - 1][0], midY);
+  ctx.closePath();
+  const lastDb = pts[pts.length - 1][2];
+  ctx.fillStyle = lastDb <= 0 ? 'rgba(51, 235, 163, 0.22)' : 'rgba(250, 173, 56, 0.22)';
+  ctx.fill();
+
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.strokeStyle = lastDb <= 0 ? THEME.mint : THEME.amber;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+}
