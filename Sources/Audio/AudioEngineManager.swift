@@ -1,0 +1,418 @@
+import Accelerate
+import AVFoundation
+import Foundation
+import os
+
+final class LockFreeRingBuffer {
+    private var lock = os_unfair_lock_s()
+    private var storage: [Float]
+    private var readIdx = 0
+    private var writeIdx = 0
+    private var available = 0
+
+    init(capacity: Int = 16384) {
+        self.storage = [Float](repeating: 0, count: capacity)
+    }
+
+    func push(_ ptr: UnsafePointer<Float>, count: Int) {
+        os_unfair_lock_lock(&lock)
+        let cap = storage.count
+        for i in 0..<count {
+            storage[writeIdx] = ptr[i]
+            writeIdx = (writeIdx + 1) % cap
+            if available < cap {
+                available += 1
+            } else {
+                readIdx = (readIdx + 1) % cap
+            }
+        }
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func pop(into dest: UnsafeMutablePointer<Float>, count: Int) {
+        os_unfair_lock_lock(&lock)
+        let cap = storage.count
+        for i in 0..<count {
+            if available > 0 {
+                dest[i] = storage[readIdx]
+                readIdx = (readIdx + 1) % cap
+                available -= 1
+            } else {
+                dest[i] = 0
+            }
+        }
+        os_unfair_lock_unlock(&lock)
+    }
+}
+
+@MainActor
+final class AudioEngineManager: ObservableObject {
+    @Published var outputRouteName: String = "iPhone Speaker"
+    @Published var isBluetoothRoute: Bool = false
+    @Published var isRecordingSweep: Bool = false
+    @Published var captureProgress: Double = 0.0
+    @Published var isLiveMonitoring: Bool = false
+    @Published var isLiveMicEnabled: Bool = false
+    @Published var inputLevel: Float = 0.0
+    @Published var liveSpectrum: [Float] = [Float](repeating: 0, count: 48)
+    @Published var liveWaveform: [Float] = [Float](repeating: 0, count: 64)
+    @Published var statusMessage: String = "Ready"
+    @Published var wetMix: Float = 0.65 {
+        didSet { convolver.wetMix = wetMix }
+    }
+
+    private var engine = AVAudioEngine()
+    private var playerNode = AVAudioPlayerNode()
+    private var sourceNode: AVAudioSourceNode?
+    private let convolver = PartitionedConvolver()
+    private let auditionGen = AuditionSoundGenerator()
+    private let micRingBuffer = LockFreeRingBuffer()
+    private var liveMicFlag: Int32 = 0
+    private var activeSampleRate: Double = 48_000
+    private var liveMonoPtr: UnsafeMutablePointer<Float>?
+    private var liveMicPtr: UnsafeMutablePointer<Float>?
+
+    private var routeObserver: NSObjectProtocol?
+
+    init() {
+        configureSession()
+        refreshRouteInfo()
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshRouteInfo()
+            }
+        }
+    }
+
+    deinit {
+        if let obs = routeObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        liveMonoPtr?.deallocate()
+        liveMicPtr?.deallocate()
+    }
+
+    func configureSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            // Explicitly use .allowBluetoothA2DP (never .allowBluetooth HFP) so speaker stays full-bandwidth
+            try session.setCategory(
+                .playAndRecord,
+                mode: .measurement,
+                options: [.allowBluetoothA2DP, .defaultToSpeaker]
+            )
+            try session.setPreferredIOBufferDuration(512.0 / 48_000.0)
+            try session.setActive(true)
+            activeSampleRate = session.sampleRate > 0 ? session.sampleRate : 48_000
+        } catch {
+            statusMessage = "Audio session error: \(error.localizedDescription)"
+        }
+    }
+
+    func refreshRouteInfo() {
+        let session = AVAudioSession.sharedInstance()
+        let outputs = session.currentRoute.outputs
+        if let first = outputs.first {
+            outputRouteName = first.portName
+            isBluetoothRoute = (first.portType == .bluetoothA2DP || first.portType == .bluetoothLE)
+        } else {
+            outputRouteName = "iPhone Speaker"
+            isBluetoothRoute = false
+        }
+    }
+
+    func requestMicPermission() async -> Bool {
+        if #available(iOS 17.0, *) {
+            return await AVAudioApplication.requestRecordPermission()
+        } else {
+            return await withCheckedContinuation { cont in
+                AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                    cont.resume(returning: granted)
+                }
+            }
+        }
+    }
+
+    // MARK: - Sweep Capture (Calibration & Room Positions)
+
+    func runSweepCapture(
+        isCalibration: Bool,
+        calibrationIR: [Float]?,
+        completion: @escaping (_ ir: [Float], _ analysis: AnalysisResult, _ sampleRate: Double) -> Void
+    ) {
+        guard !isRecordingSweep else { return }
+
+        Task {
+            let granted = await requestMicPermission()
+            guard granted else {
+                statusMessage = "Microphone permission required."
+                return
+            }
+
+            stopLiveMonitoring()
+            configureSession()
+
+            isRecordingSweep = true
+            captureProgress = 0
+            statusMessage = isCalibration ? "Capturing near-field speaker profile..." : "Recording room sweep..."
+
+            let captureEngine = AVAudioEngine()
+            let player = AVAudioPlayerNode()
+            captureEngine.attach(player)
+
+            let input = captureEngine.inputNode
+            let inputFormat = input.outputFormat(forBus: 0)
+            let sampleRate = inputFormat.sampleRate > 0 ? inputFormat.sampleRate : 48_000
+            activeSampleRate = sampleRate
+
+            let sweepDuration = isCalibration ? 2.0 : 3.0
+            let tailWait = isCalibration ? 0.8 : 2.2
+            let totalDuration = sweepDuration + tailWait
+            let (sweep, inverse) = AcousticDSP.generateLogSweep(sampleRate: sampleRate, duration: sweepDuration)
+
+            guard let playFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+                  let pcmBuffer = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(sweep.count)) else {
+                isRecordingSweep = false
+                statusMessage = "Failed to allocate sweep buffer."
+                return
+            }
+
+            pcmBuffer.frameLength = AVAudioFrameCount(sweep.count)
+            if let ch = pcmBuffer.floatChannelData?[0] {
+                for i in 0..<sweep.count { ch[i] = sweep[i] }
+            }
+
+            captureEngine.connect(player, to: captureEngine.mainMixerNode, format: playFormat)
+
+            let recordedLock = os_unfair_lock_t.allocate(capacity: 1)
+            recordedLock.initialize(to: os_unfair_lock_s())
+            var recordedSamples: [Float] = []
+            recordedSamples.reserveCapacity(Int(totalDuration * sampleRate))
+
+            input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
+                guard let ch = buffer.floatChannelData?[0] else { return }
+                let count = Int(buffer.frameLength)
+                var chunk = [Float](repeating: 0, count: count)
+                for i in 0..<count { chunk[i] = ch[i] }
+
+                os_unfair_lock_lock(recordedLock)
+                recordedSamples.append(contentsOf: chunk)
+                os_unfair_lock_unlock(recordedLock)
+
+                let visual = Self.extractLiveVisuals(from: chunk)
+                Task { @MainActor [weak self] in
+                    self?.inputLevel = visual.rms
+                    self?.liveWaveform = visual.wave
+                    self?.liveSpectrum = visual.bars
+                }
+            }
+
+            do {
+                try captureEngine.start()
+                player.scheduleBuffer(pcmBuffer, at: nil, options: [], completionHandler: nil)
+                player.play()
+            } catch {
+                input.removeTap(onBus: 0)
+                recordedLock.deallocate()
+                isRecordingSweep = false
+                statusMessage = "Capture start failed: \(error.localizedDescription)"
+                return
+            }
+
+            let startTime = Date()
+            while Date().timeIntervalSince(startTime) < totalDuration {
+                let elapsed = Date().timeIntervalSince(startTime)
+                captureProgress = min(1.0, elapsed / totalDuration)
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+
+            player.stop()
+            input.removeTap(onBus: 0)
+            captureEngine.stop()
+
+            os_unfair_lock_lock(recordedLock)
+            let captured = recordedSamples
+            os_unfair_lock_unlock(recordedLock)
+            recordedLock.deallocate()
+
+            statusMessage = "Deconvolving impulse response..."
+
+            let result = await Task.detached(priority: .userInitiated) { () -> ([Float], AnalysisResult) in
+                var ir = AcousticDSP.deconvolve(recorded: captured, inverse: inverse, sampleRate: sampleRate)
+                if !isCalibration, let calIR = calibrationIR {
+                    ir = AcousticDSP.applyCalibration(roomIR: ir, calibrationIR: calIR)
+                }
+                let analysis = AcousticDSP.analyze(ir: ir, sampleRate: sampleRate)
+                return (ir, analysis)
+            }.value
+
+            isRecordingSweep = false
+            captureProgress = 1.0
+            inputLevel = 0
+            statusMessage = isCalibration ? "Hardware calibration complete." : String(format: "Captured (RT60 %.2fs)", result.1.rt60)
+            completion(result.0, result.1, sampleRate)
+        }
+    }
+
+    // MARK: - Live Convolution Room Engine
+
+    func updateRoomIR(
+        room: RoomProfile,
+        decayScale: Float,
+        damping: Float,
+        stereoWidth: Float
+    ) {
+        let sr = room.sampleRate > 0 ? room.sampleRate : activeSampleRate
+        let positions = room.positions
+        let lx = room.listenerX
+        let ly = room.listenerY
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let stereo = AcousticDSP.interpolateStereoIR(
+                positions: positions,
+                listenerX: lx,
+                listenerY: ly,
+                decayScale: decayScale,
+                damping: damping,
+                stereoWidth: stereoWidth,
+                sampleRate: sr
+            )
+            self?.convolver.loadImpulseResponse(left: stereo.left, right: stereo.right)
+        }
+    }
+
+    func startLiveMonitoring() {
+        guard !isLiveMonitoring else { return }
+        configureSession()
+
+        engine = AVAudioEngine()
+        let outFormat = engine.outputNode.inputFormat(forBus: 0)
+        let sr = outFormat.sampleRate > 0 ? outFormat.sampleRate : 48_000
+        activeSampleRate = sr
+
+        guard let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 2) else { return }
+
+        let conv = self.convolver
+        let audGen = self.auditionGen
+        let ring = self.micRingBuffer
+
+        // Pre-allocated unmanaged buffers for zero-alloc, CoW-free real-time audio rendering
+        let scratchCap = 4096
+        liveMonoPtr?.deallocate()
+        liveMicPtr?.deallocate()
+        let monoInPtr = UnsafeMutablePointer<Float>.allocate(capacity: scratchCap)
+        monoInPtr.initialize(repeating: 0, count: scratchCap)
+        let micChunkPtr = UnsafeMutablePointer<Float>.allocate(capacity: scratchCap)
+        micChunkPtr.initialize(repeating: 0, count: scratchCap)
+        liveMonoPtr = monoInPtr
+        liveMicPtr = micChunkPtr
+
+        let src = AVAudioSourceNode(format: stereoFormat) { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
+            let n = min(scratchCap, Int(frameCount))
+            let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
+            guard abl.count >= 2,
+                  let outL = abl[0].mData?.assumingMemoryBound(to: Float.self),
+                  let outR = abl[1].mData?.assumingMemoryBound(to: Float.self) else {
+                return noErr
+            }
+
+            audGen.read(into: monoInPtr, count: n)
+
+            let micActive = (self?.liveMicFlag ?? 0) != 0
+            if micActive {
+                ring.pop(into: micChunkPtr, count: n)
+                for i in 0..<n { monoInPtr[i] += micChunkPtr[i] * 0.85 }
+            }
+            conv.process(input: monoInPtr, outLeft: outL, outRight: outR, frameCount: n)
+            return noErr
+        }
+
+        self.sourceNode = src
+        engine.attach(src)
+        engine.connect(src, to: engine.mainMixerNode, format: stereoFormat)
+
+        if isLiveMicEnabled {
+            installLiveMicTap()
+        }
+
+        do {
+            try engine.start()
+            isLiveMonitoring = true
+            statusMessage = "Live Room active"
+        } catch {
+            statusMessage = "Live engine error: \(error.localizedDescription)"
+        }
+    }
+
+    func stopLiveMonitoring() {
+        guard isLiveMonitoring else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        if let src = sourceNode {
+            engine.detach(src)
+            sourceNode = nil
+        }
+        isLiveMonitoring = false
+        liveMicFlag = 0
+        liveMonoPtr?.deallocate()
+        liveMonoPtr = nil
+        liveMicPtr?.deallocate()
+        liveMicPtr = nil
+    }
+
+    func setLiveMic(_ enabled: Bool) {
+        isLiveMicEnabled = enabled
+        liveMicFlag = enabled ? 1 : 0
+        guard isLiveMonitoring else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        if enabled {
+            installLiveMicTap()
+        }
+    }
+
+    func triggerAudition(_ preset: AuditionPreset) {
+        if !isLiveMonitoring {
+            startLiveMonitoring()
+        }
+        auditionGen.trigger(preset, sampleRate: activeSampleRate)
+    }
+
+    private func installLiveMicTap() {
+        let input = engine.inputNode
+        let fmt = input.outputFormat(forBus: 0)
+        let ring = self.micRingBuffer
+        input.installTap(onBus: 0, bufferSize: 512, format: fmt) { buffer, _ in
+            guard let ch = buffer.floatChannelData?[0] else { return }
+            ring.push(ch, count: Int(buffer.frameLength))
+        }
+    }
+
+    private nonisolated static func extractLiveVisuals(from samples: [Float]) -> (rms: Float, wave: [Float], bars: [Float]) {
+        guard !samples.isEmpty else {
+            return (0, [Float](repeating: 0, count: 64), [Float](repeating: 0, count: 48))
+        }
+        var rms: Float = 0
+        vDSP_rmsqv(samples, 1, &rms, vDSP_Length(samples.count))
+        let normLevel = min(1.0, rms * 5.0)
+
+        var wave = [Float](repeating: 0, count: 64)
+        let strideStep = max(1, samples.count / 64)
+        for i in 0..<64 {
+            let idx = min(samples.count - 1, i * strideStep)
+            wave[i] = max(-1, min(1, samples[idx] * 2.5))
+        }
+
+        // Quick 48-bar pseudo-spectrum from FFT of first 512 samples
+        var bars = [Float](repeating: 0, count: 48)
+        let spec = AcousticDSP.forwardRealFFT(Array(samples.prefix(512)), fftSize: 512)
+        for b in 0..<48 {
+            let k = 1 + (b * 240) / 48
+            let mag = hypot(spec.real[k], spec.imag[k])
+            bars[b] = min(1.0, max(0.04, log10(1.0 + mag * 4.0) * 0.45))
+        }
+        return (normLevel, wave, bars)
+    }
+}
