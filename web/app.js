@@ -23,6 +23,7 @@ const state = {
   captureMode: 'sweep', // 'sweep' | 'ping'
   compareMode: 'overlay', // 'overlay' | 'delta'
   autoGain: true,
+  rigMode: 'pc', // 'pc' (move BT speaker, fixed PC mic) | 'iphone' (move iPhone, fixed BT speaker)
   guideMode: 'Center', // 'STD' | spot name
   sessionPositions: [],
   countdownRemaining: 0,
@@ -299,7 +300,9 @@ async function runSweepCapture(isCalibration) {
     if (!isCalibration && state.walkDelaySec > 0) {
       for (let s = state.walkDelaySec; s > 0; s--) {
         state.countdownRemaining = s;
-        state.status = `Walk to "${state.selectedSpot.name}"...`;
+        state.status = state.rigMode === 'pc'
+          ? `Place speaker at "${state.selectedSpot.name}"...`
+          : `Walk phone to "${state.selectedSpot.name}"...`;
         playCueBeep(740, 0.07);
         renderUI();
         await new Promise((r) => setTimeout(r, 1000));
@@ -957,6 +960,17 @@ function bindEvents() {
   };
   el('chk-auto-gain').onchange = (e) => { state.autoGain = e.target.checked; };
 
+  el('rig-pc').onclick = () => {
+    state.rigMode = 'pc';
+    el('rig-pc').classList.add('selected');
+    el('rig-iphone').classList.remove('selected');
+  };
+  el('rig-iphone').onclick = () => {
+    state.rigMode = 'iphone';
+    el('rig-iphone').classList.add('selected');
+    el('rig-pc').classList.remove('selected');
+  };
+
   el('cmp-overlay').onclick = () => {
     state.compareMode = 'overlay';
     el('cmp-overlay').classList.add('selected');
@@ -1022,7 +1036,7 @@ function startAnimationLoop() {
 
     if (state.activeTab === 'capture') {
       if (el('placement-canvas')) {
-        drawPlacementGuide(el('placement-canvas'), state.guideMode, state.isRecording, state.countdownRemaining, t);
+        drawPlacementGuide(el('placement-canvas'), state.guideMode, state.rigMode, state.isRecording, state.countdownRemaining, t);
       }
       if (captureHolo) {
         if (capAnalyser && capFreqBins) {

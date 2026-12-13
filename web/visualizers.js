@@ -541,13 +541,12 @@ export function drawCaptureComparison(canvas, calibration, positions, mode = 'ov
   });
 }
 
-export function drawPlacementGuide(canvas, mode = 'Center', isRecording = false, countdownSec = 0, t = 0) {
+export function drawPlacementGuide(canvas, mode = 'Center', rigMode = 'pc', isRecording = false, countdownSec = 0, t = 0) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const padX = 24, padTop = 20, padBot = 28;
+  const padX = 20, padTop = 18, padBot = 28;
   const rx = padX, ry = padTop, rw = w - padX * 2, rh = h - padTop - padBot;
 
-  // Room boundary box + subtle grid
-  ctx.fillStyle = 'rgba(9, 12, 22, 0.9)';
+  ctx.fillStyle = 'rgba(9, 12, 22, 0.92)';
   ctx.strokeStyle = 'rgba(38, 224, 245, 0.35)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -556,65 +555,141 @@ export function drawPlacementGuide(canvas, mode = 'Center', isRecording = false,
   ctx.stroke();
 
   ctx.font = '600 10px ui-monospace, monospace';
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.fillStyle = 'rgba(255,255,255,0.42)';
   ctx.textAlign = 'left';
   ctx.fillText('FRONT WALL', rx + 8, ry + 13);
-  ctx.textAlign = 'right';
-  ctx.fillText('BACK WALL', rx + rw - 8, ry + 13);
+  ctx.textAlign = 'center';
+  ctx.fillText('BACK WALL', rx + rw * 0.72, ry + 13);
 
-  let spk = { x: rx + rw * 0.14, y: ry + rh * 0.52 };
-  let spkAngle = -0.68; // Angled toward wall/room corner for diffuse room excitation
-  let mic = { x: rx + rw * 0.55, y: ry + rh * 0.52 };
-  let caption = 'Angle speaker ~40° toward wall/room · Place mic at Center';
+  // Tilt & height badge top-right
+  const tiltText = mode === 'STD'
+    ? 'Tilt: 0° Direct · ~15cm'
+    : (rigMode === 'pc' ? 'BT Speaker: ~40° off-axis · ~1.2m H' : 'iPhone: Bottom Mic Up ~45° · ~1.2m H');
+  ctx.fillStyle = 'rgba(38, 224, 245, 0.14)';
+  ctx.beginPath();
+  ctx.roundRect(rx + rw - 216, ry + 4, 210, 17, 5);
+  ctx.fill();
+  ctx.fillStyle = THEME.cyan;
+  ctx.textAlign = 'right';
+  ctx.fillText(tiltText, rx + rw - 10, ry + 16);
+
+  let spk = { x: rx + rw * 0.14, y: ry + rh * 0.54 };
+  let spkAngle = -0.68;
+  let mic = { x: rx + rw * 0.56, y: ry + rh * 0.54 };
+  let micAngle = 0; // Direction mic capsule faces
+  let caption = '';
 
   if (mode === 'STD') {
-    spk = { x: rx + rw * 0.34, y: ry + rh * 0.52 };
-    spkAngle = 0; // Directly facing mic
-    mic = { x: rx + rw * 0.66, y: ry + rh * 0.52 };
-    caption = 'STD CALIBRATION: Point speaker DIRECTLY at mic (~15 cm / 6 in apart)';
-  } else if (mode === 'Near') {
+    spk = { x: rx + rw * 0.60, y: ry + rh * 0.54 };
+    spkAngle = Math.PI; // Facing left straight at fixed mic
     mic = { x: rx + rw * 0.34, y: ry + rh * 0.54 };
-    caption = 'NEAR: Angle speaker ~40° into room · Mic ~1.2m away (off-axis)';
-  } else if (mode === 'Back Wall') {
-    mic = { x: rx + rw * 0.88, y: ry + rh * 0.52 };
-    caption = 'BACK WALL: Angle speaker into room · Stand ~40 cm from back wall';
-  } else if (mode === 'Corner') {
-    mic = { x: rx + rw * 0.88, y: ry + rh * 0.82 };
-    caption = 'CORNER: Angle speaker into room · Place mic ~40 cm from corner walls';
+    micAngle = 0;
+    if (rigMode === 'iphone') {
+      spk = { x: rx + rw * 0.34, y: ry + rh * 0.54 };
+      spkAngle = 0;
+      mic = { x: rx + rw * 0.60, y: ry + rh * 0.54 };
+      micAngle = Math.PI;
+    }
+    caption = 'STD: Point BT Speaker DIRECTLY at Mic (~15 cm / 6 in apart)';
+  } else if (rigMode === 'pc') {
+    // PC Mode: Fixed PC Mic on left facing into room (+X), Move BT Speaker to spots
+    mic = { x: rx + rw * 0.14, y: ry + rh * 0.54 };
+    micAngle = 0; // Facing right into the room
+    if (mode === 'Near') {
+      spk = { x: rx + rw * 0.38, y: ry + rh * 0.56 };
+      spkAngle = -2.35; // Angled off-axis toward front-top wall
+      caption = 'PC · NEAR: Fixed PC Mic faces room → Place BT Speaker ~1.2m away, angled ~40° at wall';
+    } else if (mode === 'Center') {
+      spk = { x: rx + rw * 0.56, y: ry + rh * 0.56 };
+      spkAngle = -2.35;
+      caption = 'PC · CENTER: Fixed PC Mic faces room → Place BT Speaker in center, angled ~40° off-axis';
+    } else if (mode === 'Back Wall') {
+      spk = { x: rx + rw * 0.88, y: ry + rh * 0.54 };
+      spkAngle = -2.45;
+      caption = 'PC · BACK WALL: Fixed PC Mic faces room → BT Speaker ~40cm from back wall, angled at wall';
+    } else {
+      spk = { x: rx + rw * 0.87, y: ry + rh * 0.82 };
+      spkAngle = -2.35;
+      caption = 'PC · CORNER: Fixed PC Mic faces room → BT Speaker ~40cm from corner, angled into room';
+    }
+  } else {
+    // iPhone Mode: Fixed BT Speaker on left angled into room, Move iPhone to spots
+    spk = { x: rx + rw * 0.14, y: ry + rh * 0.54 };
+    spkAngle = -0.68;
+    if (mode === 'Near') {
+      mic = { x: rx + rw * 0.38, y: ry + rh * 0.56 };
+      micAngle = Math.PI;
+      caption = 'iPHONE · NEAR: Fixed BT Speaker angled at wall · Hold iPhone bottom-mic facing room';
+    } else if (mode === 'Center') {
+      mic = { x: rx + rw * 0.56, y: ry + rh * 0.54 };
+      micAngle = Math.PI;
+      caption = 'iPHONE · CENTER: Fixed BT Speaker angled at wall · Stand center, bottom-mic unobstructed';
+    } else if (mode === 'Back Wall') {
+      mic = { x: rx + rw * 0.88, y: ry + rh * 0.54 };
+      micAngle = Math.PI;
+      caption = 'iPHONE · BACK WALL: Fixed BT Speaker angled at wall · Stand ~40cm off back wall';
+    } else {
+      mic = { x: rx + rw * 0.87, y: ry + rh * 0.82 };
+      micAngle = -2.4;
+      caption = 'iPHONE · CORNER: Fixed BT Speaker angled at wall · Stand ~40cm from corner walls';
+    }
   }
 
-  // Sound cone + animated wave arcs from speaker
+  // Speaker sound beam + animated wave arcs
   const waveSpeed = isRecording ? 1.4 : (countdownSec > 0 ? 1.0 : 0.45);
   ctx.save();
   ctx.fillStyle = mode === 'STD' ? 'rgba(38,224,245,0.16)' : 'rgba(158,97,250,0.16)';
   ctx.beginPath();
   ctx.moveTo(spk.x, spk.y);
-  ctx.arc(spk.x, spk.y, mode === 'STD' ? rw * 0.30 : rw * 0.42, spkAngle - 0.45, spkAngle + 0.45);
+  ctx.arc(spk.x, spk.y, mode === 'STD' ? rw * 0.24 : rw * 0.36, spkAngle - 0.44, spkAngle + 0.44);
   ctx.closePath();
   ctx.fill();
 
   for (let i = 0; i < 3; i++) {
     const p = (t * waveSpeed + i / 3) % 1;
-    const r = 14 + p * (mode === 'STD' ? rw * 0.28 : rw * 0.48);
+    const r = 14 + p * (mode === 'STD' ? rw * 0.22 : rw * 0.42);
     ctx.beginPath();
-    ctx.arc(spk.x, spk.y, r, spkAngle - 0.55, spkAngle + 0.55);
+    ctx.arc(spk.x, spk.y, r, spkAngle - 0.52, spkAngle + 0.52);
     ctx.strokeStyle = `rgba(38, 224, 245, ${(1 - p) * (isRecording ? 0.85 : 0.42)})`;
     ctx.lineWidth = isRecording ? 2.2 : 1.4;
     ctx.stroke();
   }
   ctx.restore();
 
-  // Wall reflection path arrow (for room captures) or direct 15cm arrow (for STD)
+  // Mic cardioid pickup cone (clearly shows which direction the mic faces!)
+  ctx.save();
+  ctx.fillStyle = 'rgba(51, 235, 163, 0.14)';
+  ctx.strokeStyle = 'rgba(51, 235, 163, 0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(mic.x, mic.y);
+  ctx.arc(mic.x, mic.y, 44, micAngle - 0.65, micAngle + 0.65);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Mic facing direction arrow
+  const ax = mic.x + Math.cos(micAngle) * 34;
+  const ay = mic.y + Math.sin(micAngle) * 34;
+  ctx.strokeStyle = THEME.mint;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(mic.x, mic.y);
+  ctx.lineTo(ax, ay);
+  ctx.stroke();
+  ctx.restore();
+
+  // Acoustic path dashed line
   ctx.save();
   ctx.setLineDash([5, 4]);
   ctx.strokeStyle = mode === 'STD' ? THEME.cyan : THEME.amber;
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   if (mode === 'STD') {
-    ctx.moveTo(spk.x + 14, spk.y);
-    ctx.lineTo(mic.x - 14, mic.y);
+    ctx.moveTo(spk.x, spk.y);
+    ctx.lineTo(mic.x, mic.y);
   } else {
-    const wallBounce = { x: rx + rw * 0.32, y: ry + 4 };
+    const wallBounce = { x: (spk.x + mic.x) * 0.5, y: ry + 4 };
     ctx.moveTo(spk.x, spk.y);
     ctx.lineTo(wallBounce.x, wallBounce.y);
     ctx.lineTo(mic.x, mic.y);
@@ -622,7 +697,7 @@ export function drawPlacementGuide(canvas, mode = 'Center', isRecording = false,
   ctx.stroke();
   ctx.restore();
 
-  // Draw Speaker box + cone
+  // Draw BT Speaker box + cone
   ctx.save();
   ctx.translate(spk.x, spk.y);
   ctx.rotate(spkAngle);
@@ -630,12 +705,12 @@ export function drawPlacementGuide(canvas, mode = 'Center', isRecording = false,
   ctx.strokeStyle = THEME.cyan;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(-11, -14, 22, 28, 5);
+  ctx.roundRect(-11, -13, 22, 26, 5);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = THEME.cyan;
   ctx.beginPath();
-  ctx.moveTo(11, -8); ctx.lineTo(18, -13); ctx.lineTo(18, 13); ctx.lineTo(11, 8);
+  ctx.moveTo(11, -7); ctx.lineTo(18, -12); ctx.lineTo(18, 12); ctx.lineTo(11, 7);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -643,33 +718,52 @@ export function drawPlacementGuide(canvas, mode = 'Center', isRecording = false,
   ctx.font = '700 10px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = THEME.cyan;
-  ctx.fillText('BT Speaker', spk.x, spk.y + 26);
+  ctx.fillText(rigMode === 'pc' && mode !== 'STD' ? 'Move BT Speaker' : 'BT Speaker', spk.x, spk.y + 26);
 
-  // Draw Mic capsule
-  ctx.save();
-  ctx.shadowColor = THEME.mint;
-  ctx.shadowBlur = isRecording ? 14 : 6;
-  ctx.fillStyle = THEME.mint;
-  ctx.beginPath();
-  ctx.arc(mic.x, mic.y, 11, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = '#051014';
-  ctx.font = '800 9px system-ui, sans-serif';
-  ctx.fillText('MIC', mic.x, mic.y + 3);
-  ctx.fillStyle = THEME.mint;
-  ctx.font = '700 10px system-ui, sans-serif';
-  ctx.fillText(mode === 'STD' ? 'Phone Mic' : `${mode} Mic`, mic.x, mic.y + 23);
+  // Draw Mic or iPhone with bottom mic orientation
+  if (rigMode === 'iphone' && mode !== 'STD') {
+    ctx.save();
+    ctx.translate(mic.x, mic.y);
+    ctx.rotate(micAngle);
+    ctx.fillStyle = '#0d1424';
+    ctx.strokeStyle = THEME.mint;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-14, -8, 28, 16, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Bottom mic port facing micAngle (+X in local coords)
+    ctx.fillStyle = THEME.mint;
+    ctx.beginPath();
+    ctx.arc(12, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = THEME.mint;
+    ctx.fillText('iPhone (Bottom Mic →)', mic.x, mic.y + 24);
+  } else {
+    ctx.save();
+    ctx.shadowColor = THEME.mint;
+    ctx.shadowBlur = isRecording ? 14 : 6;
+    ctx.fillStyle = THEME.mint;
+    ctx.beginPath();
+    ctx.arc(mic.x, mic.y, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#051014';
+    ctx.font = '800 9px system-ui, sans-serif';
+    ctx.fillText('MIC', mic.x, mic.y + 3);
+    ctx.fillStyle = THEME.mint;
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.fillText(rigMode === 'pc' ? 'Fixed PC Mic →' : 'Phone Mic', mic.x, mic.y + 23);
+  }
 
-  // Dimension label for STD
   if (mode === 'STD') {
     ctx.fillStyle = THEME.cyan;
     ctx.font = '700 11px ui-monospace, monospace';
-    ctx.fillText('~15 cm (6 in)', (spk.x + mic.x) * 0.5, spk.y - 12);
+    ctx.fillText('~15 cm (6 in)', (spk.x + mic.x) * 0.5, spk.y - 14);
   }
 
-  // Bottom instruction banner
-  ctx.fillStyle = isRecording ? THEME.amber : 'rgba(238,243,255,0.86)';
+  ctx.fillStyle = isRecording ? THEME.amber : 'rgba(238,243,255,0.88)';
   ctx.font = '600 11px system-ui, sans-serif';
   ctx.fillText(caption, w * 0.5, h - 8);
 }
