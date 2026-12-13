@@ -280,6 +280,18 @@ export class HoloAcousticEngine {
     this.targetDistance = 4.55;
     this.autoOrbit = true;
     this.viewMode = 'hybrid'; // 'hybrid' | 'spectrogram' | 'interference'
+    this.spectroSource = 'live'; // 'live' (scrolling FFT) | 'ir' (static room model)
+
+    this.T = 72;
+    this.F = 64;
+    this.irGrid = new Float32Array(this.T * this.F);
+    this.liveGrid = new Float32Array(this.T * this.F);
+    this.blendGrid = new Float32Array(this.T * this.F);
+    this.specPosArr = new Float32Array(this.T * this.F * 3);
+    this.specNormArr = new Float32Array(this.T * this.F * 3);
+    this.specMetaArr = new Float32Array(this.T * this.F * 3);
+    this.specDirty = false;
+    this.lastPushMs = 0;
 
     this.roomHalf = [1.65, 1.55];
     this.sourceXZ = [0, -0.95];
@@ -351,66 +363,102 @@ export class HoloAcousticEngine {
     this.specNormBuf = gl.createBuffer();
     this.specMetaBuf = gl.createBuffer();
     this.specIdxBuf = gl.createBuffer();
-    this.specIdxCount = 0;
+    const indices = new Uint16Array((this.T - 1) * (this.F - 1) * 6);
+    ptr = 0;
+    for (let t = 0; t < this.T - 1; t++) {
+      for (let f = 0; f < this.F - 1; f++) {
+        const a = t * this.F + f, b = a + 1, c = a + this.F, d = c + 1;
+        indices[ptr++] = a; indices[ptr++] = c; indices[ptr++] = b;
+        indices[ptr++] = b; indices[ptr++] = c; indices[ptr++] = d;
+      }
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.specIdxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    this.specIdxCount = indices.length;
   }
 
-  buildSpectrogramMesh(irSamples, sampleRate, baseY = 0.08) {
+  updateSpectrogramVertices(grid, baseY = 0.02) {
     const gl = this.gl;
     if (!gl) return;
-    const T = 72, F = 64;
-    const spec = AcousticDSP.computeIRSpectrogram(irSamples, sampleRate, T, F);
-    const pos = new Float32Array(T * F * 3);
-    const norm = new Float32Array(T * F * 3);
-    const meta = new Float32Array(T * F * 3);
-
+    const T = this.T, F = this.F;
+    const pos = this.specPosArr;
+    const norm = this.specNormArr;
+    const meta = this.specMetaArr;
     const [hx, hz] = this.roomHalf;
-    const maxH = 1.08;
-
-    const getH = (t, f) => spec.grid[t * F + f] * maxH;
+    const maxH = 1.12;
+    const inv2dx = T / (4 * hx);
+    const inv2dz = F / (4 * hz);
 
     for (let t = 0; t < T; t++) {
       const tFrac = t / (T - 1);
       const x = (tFrac * 2 - 1) * hx * 0.94;
+      const tPrev = t > 0 ? t - 1 : 0;
+      const tNext = t < T - 1 ? t + 1 : T - 1;
       for (let f = 0; f < F; f++) {
         const fFrac = f / (F - 1);
         const z = (fFrac * 2 - 1) * hz * 0.94;
-        const amp = spec.grid[t * F + f];
+        const amp = grid[t * F + f];
         const y = baseY + amp * maxH;
 
         const idx = (t * F + f) * 3;
         pos[idx] = x; pos[idx + 1] = y; pos[idx + 2] = z;
         meta[idx] = tFrac; meta[idx + 1] = fFrac; meta[idx + 2] = amp;
 
-        const hL = getH(Math.max(0, t - 1), f);
-        const hR = getH(Math.min(T - 1, t + 1), f);
-        const hD = getH(t, Math.max(0, f - 1));
-        const hU = getH(t, Math.min(F - 1, f + 1));
-        const dx = (2 * hx) / T, dz = (2 * hz) / F;
-        let nx = (hL - hR) / (2 * dx), ny = 1.0, nz = (hD - hU) / (2 * dz);
-        const len = Math.hypot(nx, ny, nz) || 1;
-        norm[idx] = nx / len; norm[idx + 1] = ny / len; norm[idx + 2] = nz / len;
-      }
-    }
-
-    const indices = new Uint16Array((T - 1) * (F - 1) * 6);
-    let ptr = 0;
-    for (let t = 0; t < T - 1; t++) {
-      for (let f = 0; f < F - 1; f++) {
-        const a = t * F + f, b = a + 1, c = a + F, d = c + 1;
-        indices[ptr++] = a; indices[ptr++] = c; indices[ptr++] = b;
-        indices[ptr++] = b; indices[ptr++] = c; indices[ptr++] = d;
+        const fPrev = f > 0 ? f - 1 : 0;
+        const fNext = f < F - 1 ? f + 1 : F - 1;
+        const nx = (grid[tPrev * F + f] - grid[tNext * F + f]) * maxH * inv2dx;
+        const nz = (grid[t * F + fPrev] - grid[t * F + fNext]) * maxH * inv2dz;
+        const len = Math.hypot(nx, 1.0, nz) || 1;
+        norm[idx] = nx / len; norm[idx + 1] = 1.0 / len; norm[idx + 2] = nz / len;
       }
     }
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.specPosBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.specNormBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, norm, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.specMetaBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, meta, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.specIdxBuf);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    this.specIdxCount = indices.length;
+    gl.bufferData(gl.ARRAY_BUFFER, meta, gl.DYNAMIC_DRAW);
+    this.specDirty = false;
+  }
+
+  buildSpectrogramMesh(irSamples, sampleRate) {
+    const spec = AcousticDSP.computeIRSpectrogram(irSamples, sampleRate, this.T, this.F);
+    this.irGrid.set(spec.grid);
+    if (this.spectroSource === 'ir') {
+      this.updateSpectrogramVertices(this.irGrid);
+    } else {
+      this.specDirty = true;
+    }
+  }
+
+  setSpectroSource(src) {
+    this.spectroSource = src;
+    this.specDirty = true;
+  }
+
+  pushLiveSpectrum(freqBinsUint8) {
+    const now = performance.now();
+    if (now - this.lastPushMs < 28) return; // ~35Hz smooth waterfall scroll
+    this.lastPushMs = now;
+
+    const T = this.T, F = this.F;
+    // Shift time slices right -> left (t=0 is newest wavefront)
+    this.liveGrid.copyWithin(F, 0, (T - 1) * F);
+
+    if (freqBinsUint8 && freqBinsUint8.length > 0) {
+      const nBins = freqBinsUint8.length;
+      for (let f = 0; f < F; f++) {
+        // Log-mapped frequency bin index across 0..nBins-1
+        const frac = Math.pow(f / (F - 1), 1.65);
+        const idx = Math.min(nBins - 1, Math.floor(frac * (nBins - 1)));
+        const v = freqBinsUint8[idx] / 255.0;
+        this.liveGrid[f] = Math.min(1.0, v * 1.15);
+      }
+    } else {
+      for (let f = 0; f < F; f++) this.liveGrid[f] *= 0.85;
+    }
+    this.specDirty = true;
   }
 
   bindPointerOrbit() {
@@ -456,7 +504,7 @@ export class HoloAcousticEngine {
 
     const ir = irLeft || room.positions?.[0]?.irLeft || room.positions?.[0]?.irSamples;
     if (ir && ir.length) {
-      this.buildSpectrogramMesh(ir, room.sampleRate || sampleRate, 0.02);
+      this.buildSpectrogramMesh(ir, room.sampleRate || sampleRate);
     }
   }
 
@@ -545,6 +593,16 @@ export class HoloAcousticEngine {
 
     // 2. Render Shaded 3D STFT Spectrogram Terrain (in Hybrid or Spectrogram mode)
     if ((this.viewMode === 'hybrid' || this.viewMode === 'spectrogram') && this.specIdxCount > 0) {
+      if (this.specDirty) {
+        if (this.spectroSource === 'ir') {
+          this.updateSpectrogramVertices(this.irGrid);
+        } else {
+          for (let i = 0; i < this.blendGrid.length; i++) {
+            this.blendGrid[i] = Math.min(1.0, this.irGrid[i] * 0.22 + this.liveGrid[i] * 0.95);
+          }
+          this.updateSpectrogramVertices(this.blendGrid);
+        }
+      }
       if (this.viewMode === 'hybrid') {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);

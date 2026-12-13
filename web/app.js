@@ -20,6 +20,8 @@ const state = {
   calibration: null,
   selectedSpot: PRESET_SPOTS[0],
   walkDelaySec: 5,
+  captureMode: 'sweep', // 'sweep' | 'ping'
+  autoGain: true,
   countdownRemaining: 0,
   isRecording: false,
   captureProgress: 0,
@@ -60,6 +62,9 @@ let holdRecSrc = null;
 let holdRecNode = null;
 let holdChunks = [];
 let holoEngine = null;
+let captureHolo = null;
+let capAnalyser = null;
+let capFreqBins = null;
 
 const el = (id) => document.getElementById(id);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
@@ -149,6 +154,7 @@ async function ensureAudioGraph() {
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     convolverNode = audioCtx.createConvolver();
+    convolverNode.normalize = false;
     wetGain = audioCtx.createGain();
     dryGain = audioCtx.createGain();
     masterBus = audioCtx.createGain();
@@ -165,37 +171,46 @@ async function ensureAudioGraph() {
     outAnalyser.connect(audioCtx.destination);
 
     applyMixGains();
-    syncConvolverIR();
   }
   if (audioCtx.state === 'suspended') await audioCtx.resume();
   if (!workletLoaded) {
     await audioCtx.audioWorklet.addModule('recorder-worklet.js');
     workletLoaded = true;
   }
+  syncConvolverIR();
 }
 
 function applyMixGains() {
   if (!dryGain || !wetGain) return;
   const m = state.wetMix;
-  dryGain.gain.value = 1 - m * 0.5;
-  wetGain.gain.value = m;
+  dryGain.gain.value = 1 - m * 0.68;
+  wetGain.gain.value = m * 1.15;
 }
 
 function syncConvolverIR() {
   const room = getSelectedRoom();
   if (!room || !room.positions.length) return;
-  const sr = room.sampleRate || (audioCtx ? audioCtx.sampleRate : 48000);
+  const srcRate = room.sampleRate || 48000;
   const stereo = AcousticDSP.interpolateStereoIR(
     room.positions, room.listenerX, room.listenerY,
-    state.decayScale, state.damping, state.stereoWidth, sr
+    state.decayScale, state.damping, state.stereoWidth, srcRate, true
   );
   if (audioCtx && convolverNode) {
-    const buf = audioCtx.createBuffer(2, stereo.left.length, sr);
-    buf.copyToChannel(stereo.left, 0);
-    buf.copyToChannel(stereo.right, 1);
+    const targetRate = audioCtx.sampleRate;
+    const resL = AcousticDSP.resampleBuffer(stereo.left, srcRate, targetRate);
+    const resR = AcousticDSP.resampleBuffer(stereo.right, srcRate, targetRate);
+    const buf = audioCtx.createBuffer(2, resL.length, targetRate);
+    buf.copyToChannel(resL, 0);
+    buf.copyToChannel(resR, 1);
     convolverNode.buffer = buf;
   }
-  if (holoEngine) holoEngine.setRoom(room, stereo.left, sr);
+  if (holoEngine) {
+    const rawStereo = AcousticDSP.interpolateStereoIR(
+      room.positions, room.listenerX, room.listenerY,
+      state.decayScale, state.damping, state.stereoWidth, srcRate, false
+    );
+    holoEngine.setRoom(room, rawStereo.left, srcRate);
+  }
 }
 
 async function refreshMicList() {
@@ -263,26 +278,77 @@ async function runSweepCapture(isCalibration) {
 
     stream = await getRawMicStream(false);
     const sr = audioCtx.sampleRate;
-    const sweepDur = isCalibration ? 2.0 : 3.0;
-    const tailWait = isCalibration ? 0.8 : 2.3;
-    const totalDur = sweepDur + tailWait;
-    const { sweep, inverse } = AcousticDSP.generateLogSweep(sr, sweepDur);
+
+    micSrc = audioCtx.createMediaStreamSource(stream);
+    capAnalyser = audioCtx.createAnalyser();
+    capAnalyser.fftSize = 256;
+    capFreqBins = new Uint8Array(capAnalyser.frequencyBinCount);
+    micSrc.connect(capAnalyser);
+
+    recNode = new AudioWorkletNode(audioCtx, 'recorder-processor');
+    micSrc.connect(recNode);
+
+    // Optional Auto Volume Control (pre-level probe)
+    let playGain = 0.85;
+    if (state.autoGain) {
+      state.status = 'Auto-leveling speaker volume...';
+      renderUI();
+      let probePeak = 0;
+      recNode.port.onmessage = (e) => {
+        for (let i = 0; i < e.data.length; i++) probePeak = Math.max(probePeak, Math.abs(e.data[i]));
+      };
+      const probeSig = AcousticDSP.generateLogSweep(sr, 0.35, 250, 4000).sweep;
+      const probeBuf = audioCtx.createBuffer(1, probeSig.length, sr);
+      probeBuf.copyToChannel(probeSig, 0);
+      const probeSrc = audioCtx.createBufferSource();
+      const probeGainNode = audioCtx.createGain();
+      probeGainNode.gain.value = 0.42;
+      probeSrc.buffer = probeBuf;
+      probeSrc.connect(probeGainNode);
+      probeGainNode.connect(audioCtx.destination);
+      probeSrc.start();
+      await new Promise((r) => setTimeout(r, 520));
+      if (probePeak > 0.005) {
+        playGain = Math.max(0.16, Math.min(1.0, (0.32 / probePeak) * 0.42));
+      }
+      el('auto-gain-readout').textContent = `Auto-Gain set to ${Math.round(playGain * 100)}% (mic peak ${(20 * Math.log10(Math.max(1e-4, probePeak))).toFixed(1)} dBFS)`;
+    }
+
+    const usePing = !isCalibration && state.captureMode === 'ping';
+    let signal, inverse, singlePing, spacingSamples, totalDur;
+    if (usePing) {
+      const pRes = AcousticDSP.generatePingBurst(sr, 5, 0.72);
+      signal = pRes.burst;
+      singlePing = pRes.singlePing;
+      spacingSamples = pRes.spacingSamples;
+      totalDur = signal.length / sr + 0.3;
+    } else {
+      const sweepDur = isCalibration ? 2.0 : 3.0;
+      const tailWait = isCalibration ? 0.8 : 2.3;
+      totalDur = sweepDur + tailWait;
+      const sRes = AcousticDSP.generateLogSweep(sr, sweepDur);
+      signal = sRes.sweep;
+      inverse = sRes.inverse;
+    }
+
+    state.status = isCalibration ? 'Capturing near-field profile...' : (usePing ? 'Firing 5 echo sonar pings...' : 'Recording room sweep...');
+    renderUI();
 
     const chunks = [];
-    micSrc = audioCtx.createMediaStreamSource(stream);
-    recNode = new AudioWorkletNode(audioCtx, 'recorder-processor');
     recNode.port.onmessage = (e) => {
       chunks.push(e.data);
       const vis = AcousticDSP.extractLiveVisuals(e.data);
       state.level = vis.rms; state.waveform = vis.wave; state.spectrum = vis.bars;
     };
-    micSrc.connect(recNode);
 
-    const sweepBuf = audioCtx.createBuffer(1, sweep.length, sr);
-    sweepBuf.copyToChannel(sweep, 0);
+    const sigBuf = audioCtx.createBuffer(1, signal.length, sr);
+    sigBuf.copyToChannel(signal, 0);
     const playSrc = audioCtx.createBufferSource();
-    playSrc.buffer = sweepBuf;
-    playSrc.connect(audioCtx.destination);
+    const outGainNode = audioCtx.createGain();
+    outGainNode.gain.value = playGain;
+    playSrc.buffer = sigBuf;
+    playSrc.connect(outGainNode);
+    outGainNode.connect(audioCtx.destination);
     playSrc.start();
 
     const start = performance.now();
@@ -296,9 +362,10 @@ async function runSweepCapture(isCalibration) {
     });
 
     micSrc.disconnect(); recNode.disconnect();
+    capAnalyser = null; capFreqBins = null;
     stream.getTracks().forEach((t) => t.stop());
 
-    state.status = 'Deconvolving impulse response...';
+    state.status = usePing ? 'Averaging echo pings...' : 'Deconvolving impulse response...';
     renderUI();
 
     const totalLen = chunks.reduce((a, c) => a + c.length, 0);
@@ -306,7 +373,9 @@ async function runSweepCapture(isCalibration) {
     let off = 0;
     for (const c of chunks) { recorded.set(c, off); off += c.length; }
 
-    let ir = AcousticDSP.deconvolve(recorded, inverse, sr);
+    let ir = usePing
+      ? AcousticDSP.extractPingIR(recorded, singlePing, spacingSamples, 5, sr)
+      : AcousticDSP.deconvolve(recorded, inverse, sr);
     if (!isCalibration && state.calibration?.irSamples?.length) {
       ir = AcousticDSP.applyCalibration(ir, new Float32Array(state.calibration.irSamples));
     }
@@ -346,6 +415,7 @@ async function runSweepCapture(isCalibration) {
     state.isRecording = false;
     state.countdownRemaining = 0;
     state.level = 0;
+    capAnalyser = null; capFreqBins = null;
     renderUI();
   }
 }
@@ -738,6 +808,31 @@ function bindEvents() {
     el('layer-orbit').classList.toggle('selected', holoEngine.autoOrbit);
   };
 
+  el('spec-live').onclick = () => {
+    if (!holoEngine) return;
+    holoEngine.setSpectroSource('live');
+    el('spec-live').classList.add('selected');
+    el('spec-ir').classList.remove('selected');
+  };
+  el('spec-ir').onclick = () => {
+    if (!holoEngine) return;
+    holoEngine.setSpectroSource('ir');
+    el('spec-ir').classList.add('selected');
+    el('spec-live').classList.remove('selected');
+  };
+
+  el('sig-sweep').onclick = () => {
+    state.captureMode = 'sweep';
+    el('sig-sweep').classList.add('selected');
+    el('sig-ping').classList.remove('selected');
+  };
+  el('sig-ping').onclick = () => {
+    state.captureMode = 'ping';
+    el('sig-ping').classList.add('selected');
+    el('sig-sweep').classList.remove('selected');
+  };
+  el('chk-auto-gain').onchange = (e) => { state.autoGain = e.target.checked; };
+
   el('btn-holo-pulse').onclick = () => {
     if (holoEngine) holoEngine.triggerPulse(1.4);
     triggerAudition('Snare');
@@ -789,7 +884,17 @@ function startAnimationLoop() {
     }
 
     if (state.activeTab === 'capture') {
-      drawWaveOrb(el('orb-canvas'), state.level, state.spectrum, state.waveform, state.isRecording, t, state.countdownRemaining);
+      if (captureHolo) {
+        if (capAnalyser && capFreqBins) {
+          capAnalyser.getByteFrequencyData(capFreqBins);
+          captureHolo.pushLiveSpectrum(capFreqBins);
+          captureHolo.updateAudio(0, 0, 0, state.level);
+        } else {
+          captureHolo.pushLiveSpectrum(null);
+          captureHolo.updateAudio(0, 0, 0, 0);
+        }
+        captureHolo.render(t);
+      }
     } else if (state.activeTab === 'live') {
       const room = getSelectedRoom();
       if (room) drawFloorplan(el('floorplan-canvas'), room, state.isPlayingAudio || state.outputLevel > 0.01, state.outputLevel, t);
@@ -804,6 +909,9 @@ function startAnimationLoop() {
           for (let i = 6; i < 24; i++) mid += outFreqBins[i];
           for (let i = 24; i < 64; i++) high += outFreqBins[i];
           bass /= 6 * 255; mid /= 18 * 255; high /= 40 * 255;
+          holoEngine.pushLiveSpectrum(outFreqBins);
+        } else {
+          holoEngine.pushLiveSpectrum(null);
         }
         holoEngine.updateAudio(bass, mid, high, state.outputLevel * 2.2);
         holoEngine.render(t);
@@ -816,6 +924,11 @@ function startAnimationLoop() {
 
 loadStore();
 holoEngine = new HoloAcousticEngine(el('holo-canvas'));
+captureHolo = new HoloAcousticEngine(el('capture-holo-canvas'));
+captureHolo.setViewMode('spectrogram');
+captureHolo.setSpectroSource('live');
+captureHolo.autoOrbit = true;
+captureHolo.setRoom(getSelectedRoom());
 syncConvolverIR();
 bindEvents();
 refreshMicList();

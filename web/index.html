@@ -33,12 +33,22 @@
           <div id="route-hint" class="muted-xs">Tip: Point Bluetooth speaker at you or walk to the back wall using the countdown timer below.</div>
         </div>
 
-        <div class="card orb-card">
-          <canvas id="orb-canvas" class="orb-canvas"></canvas>
-          <div class="orb-overlay">
-            <div id="orb-title" class="orb-title">Warm Vocal Studio</div>
-            <div id="orb-status" class="muted-xs">Ready</div>
+        <div class="card holo-card">
+          <div class="holo-stage" style="height: 270px;">
+            <canvas id="capture-holo-canvas" class="holo-canvas"></canvas>
+            <div class="holo-hud-top">
+              <span id="orb-title" class="hud-chip">Warm Vocal Studio</span>
+              <span id="orb-status" class="hud-chip">Ready</span>
+            </div>
+            <div class="holo-hud-bottom">Live 3D Capture Spectrogram · Drag to orbit</div>
           </div>
+          <label class="card-head" style="cursor:pointer;">
+            <div>
+              <strong>Auto Volume Control (Auto-Gain)</strong>
+              <div id="auto-gain-readout" class="muted-xs">Auto-tests room level before sweep so mic never clips or whispers</div>
+            </div>
+            <input id="chk-auto-gain" type="checkbox" class="big-check" checked />
+          </label>
         </div>
 
         <div class="card">
@@ -54,6 +64,11 @@
           <div class="card-head">
             <h2 class="violet">Step 2 · Multi-Position Room Capture</h2>
             <button id="btn-new-room-1" class="link-btn">+ New Room</button>
+          </div>
+          <div class="label-sm">Capture Signal</div>
+          <div class="chip-row">
+            <button id="sig-sweep" class="chip selected">Log Sweep (Best SNR)</button>
+            <button id="sig-ping" class="chip">Echo Ping Burst (Direct Echoes)</button>
           </div>
           <div class="label-sm">Measurement Spot</div>
           <div id="spot-chips" class="chip-row"></div>
@@ -121,6 +136,8 @@
             <button id="view-hybrid" class="chip selected">Hybrid X-Ray</button>
             <button id="view-spectro" class="chip">3D Spectrogram</button>
             <button id="view-wave" class="chip">Wave Interference</button>
+            <button id="spec-live" class="chip selected">Live Flow</button>
+            <button id="spec-ir" class="chip">Room IR</button>
             <button id="layer-orbit" class="chip selected">Auto-Orbit</button>
           </div>
         </div>

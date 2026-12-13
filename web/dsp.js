@@ -49,6 +49,19 @@ export const ROOM_PRESETS = [
     seed: 521
   },
   {
+    name: "King's Chamber (Great Pyramid)",
+    rt60Low: 4.10, rt60Mid: 2.85, rt60High: 1.05,
+    predelayMs: 11, density: 0.96, erGain: 0.56,
+    tapsMs: [15.1, 16.9, 22.4, 30.4, 38.2, 46.5, 60.8],
+    resonantModes: [
+      { f: 117, amp: 0.14, rt: 3.8 },
+      { f: 121, amp: 0.12, rt: 3.5 },
+      { f: 234, amp: 0.07, rt: 2.5 },
+      { f: 438, amp: 0.04, rt: 1.8 }
+    ],
+    seed: 777
+  },
+  {
     name: 'Mountain Canyon',
     rt60Low: 3.10, rt60Mid: 2.65, rt60High: 1.05,
     predelayMs: 85, density: 0.55, erGain: 0.65,
@@ -414,6 +427,21 @@ export const AcousticDSP = (() => {
       right[i] += lpR * envLow + hpR * envHigh;
     }
 
+    // Damped standing-wave granite/cavity eigenmodes (e.g. King's Chamber 117/121 Hz)
+    if (preset.resonantModes && preset.resonantModes.length) {
+      for (const m of preset.resonantModes) {
+        const tauM = m.rt / 6.907755;
+        const w = 2 * Math.PI * m.f;
+        for (let i = pre; i < len; i++) {
+          const t = (i - pre) / sampleRate;
+          const swell = Math.min(1.0, (i - pre) / fadeInLen);
+          const env = Math.exp(-t / tauM) * swell * m.amp;
+          left[i] += Math.sin(w * t) * env;
+          right[i] += Math.sin(w * t + 0.45) * env;
+        }
+      }
+    }
+
     let maxMag = 0;
     for (let i = 0; i < len; i++) maxMag = Math.max(maxMag, Math.abs(left[i]), Math.abs(right[i]));
     if (maxMag > 1e-6) {
@@ -423,7 +451,23 @@ export const AcousticDSP = (() => {
     return { left, right };
   }
 
-  function interpolateStereoIR(positions, listenerX, listenerY, decayScale, damping, stereoWidth, sampleRate) {
+  function resampleBuffer(input, fromRate, toRate) {
+    if (!input || !input.length || Math.abs(fromRate - toRate) < 1) return input;
+    const outLen = Math.max(1, Math.round((input.length * toRate) / fromRate));
+    const out = new Float32Array(outLen);
+    const ratio = (input.length - 1) / Math.max(1, outLen - 1);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      const a = input[idx];
+      const b = idx + 1 < input.length ? input[idx + 1] : a;
+      out[i] = a + (b - a) * frac;
+    }
+    return out;
+  }
+
+  function interpolateStereoIR(positions, listenerX, listenerY, decayScale, damping, stereoWidth, sampleRate, wetOnly = false) {
     if (!positions || !positions.length) {
       const dry = new Float32Array([1.0]);
       return { left: dry, right: dry };
@@ -461,12 +505,14 @@ export const AcousticDSP = (() => {
     const alpha = Math.max(0.05, Math.min(1.0, 1.0 - damping * 0.88));
     const decayRate = (1.0 - decayScale) * 2.8;
     const dryCutoff = Math.floor(0.004 * sampleRate);
+    const wetStartFade = Math.floor(0.002 * sampleRate);
     let lpL = 0, lpR = 0;
 
     for (let i = 0; i < maxLen; i++) {
       const t = i / sampleRate;
       const env = Math.exp(-decayRate * t);
-      const scale = i <= dryCutoff ? directGain : tailGain * env;
+      let scale = i <= dryCutoff ? directGain : tailGain * env;
+      if (wetOnly && i < wetStartFade) scale *= (i / Math.max(1, wetStartFade));
       const xL = outL[i] * scale;
       const xR = outR[i] * scale;
       if (i > dryCutoff) {
@@ -478,6 +524,14 @@ export const AcousticDSP = (() => {
         outL[i] = xL; outR[i] = xR;
         lpL = xL; lpR = xR;
       }
+    }
+
+    if (wetOnly) {
+      let energy = 0;
+      for (let i = 0; i < maxLen; i++) energy += outL[i] * outL[i] + outR[i] * outR[i];
+      const rmsNorm = 0.24 / Math.max(0.12, Math.sqrt(energy / Math.max(1, maxLen)));
+      const gain = Math.max(0.22, Math.min(1.35, rmsNorm));
+      for (let i = 0; i < maxLen; i++) { outL[i] *= gain; outR[i] *= gain; }
     }
 
     if (hasTrueStereo) {
@@ -647,8 +701,59 @@ export const AcousticDSP = (() => {
     return { timeSlices, freqBins, durationSec, grid };
   }
 
+  function generatePingBurst(sampleRate = 48000, pingCount = 5, spacingSec = 0.72) {
+    const pingLen = Math.floor(0.0035 * sampleRate);
+    const singlePing = new Float32Array(pingLen);
+    for (let i = 0; i < pingLen; i++) {
+      const t = i / sampleRate;
+      const win = Math.sin((Math.PI * i) / (pingLen - 1));
+      const freq = 380 + (i / pingLen) * 5800;
+      singlePing[i] = Math.sin(2 * Math.PI * freq * t) * win * 0.88;
+    }
+    const spacingSamples = Math.floor(spacingSec * sampleRate);
+    const totalLen = spacingSamples * pingCount + Math.floor(1.4 * sampleRate);
+    const burst = new Float32Array(totalLen);
+    for (let p = 0; p < pingCount; p++) {
+      const off = p * spacingSamples;
+      for (let i = 0; i < pingLen; i++) burst[off + i] = singlePing[i];
+    }
+    return { burst, singlePing, spacingSamples };
+  }
+
+  function extractPingIR(recorded, singlePing, spacingSamples, pingCount, sampleRate) {
+    // Locate first direct ping via cross-correlation energy peak
+    const searchEnd = Math.min(recorded.length - singlePing.length, Math.floor(spacingSamples * 1.5));
+    let bestIdx = 0, bestCorr = -1;
+    for (let i = 0; i < searchEnd; i += 2) {
+      let sum = 0;
+      for (let j = 0; j < singlePing.length; j++) sum += recorded[i + j] * singlePing[j];
+      const mag = Math.abs(sum);
+      if (mag > bestCorr) { bestCorr = mag; bestIdx = i; }
+    }
+    const tailLen = Math.min(spacingSamples - 128, Math.floor(1.5 * sampleRate));
+    const pre = Math.floor(0.002 * sampleRate);
+    const out = new Float32Array(tailLen);
+    let count = 0;
+    for (let p = 0; p < pingCount; p++) {
+      const start = bestIdx + p * spacingSamples - pre;
+      if (start < 0 || start + tailLen > recorded.length) continue;
+      for (let i = 0; i < tailLen; i++) out[i] += recorded[start + i];
+      count++;
+    }
+    if (count > 0) {
+      let maxMag = 0;
+      for (let i = 0; i < tailLen; i++) { out[i] /= count; maxMag = Math.max(maxMag, Math.abs(out[i])); }
+      if (maxMag > 1e-6) {
+        const norm = 0.9 / maxMag;
+        for (let i = 0; i < tailLen; i++) out[i] *= norm;
+      }
+    }
+    return out;
+  }
+
   return {
     generateLogSweep, deconvolve, applyCalibration, analyze, classifyTag,
+    generatePingBurst, extractPingIR, resampleBuffer,
     interpolateStereoIR, synthesizeStereoRoomIR, synthesizeAudition,
     encodeWAV, extractLiveVisuals, computeIRSpectrogram
   };
