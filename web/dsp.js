@@ -4,6 +4,7 @@ export const ROOM_PRESETS = [
     rt60Low: 0.42, rt60Mid: 0.34, rt60High: 0.22,
     predelayMs: 4, density: 0.9, erGain: 0.32,
     tapsMs: [4.5, 8.2, 13.0, 19.5, 27.0],
+    dims: { l: 3.6, w: 3.0, h: 2.5 },
     seed: 101
   },
   {
@@ -11,6 +12,7 @@ export const ROOM_PRESETS = [
     rt60Low: 0.65, rt60Mid: 0.52, rt60High: 0.34,
     predelayMs: 7, density: 0.8, erGain: 0.44,
     tapsMs: [7.5, 12.8, 19.0, 28.5, 39.0, 52.0],
+    dims: { l: 5.2, w: 4.2, h: 2.7 },
     seed: 151
   },
   {
@@ -18,6 +20,7 @@ export const ROOM_PRESETS = [
     rt60Low: 0.85, rt60Mid: 1.05, rt60High: 0.95,
     predelayMs: 3, density: 0.95, erGain: 0.62,
     tapsMs: [3.2, 6.1, 9.4, 12.8, 16.5, 21.0, 26.5],
+    dims: { l: 2.6, w: 2.1, h: 2.5 },
     seed: 211
   },
   {
@@ -25,6 +28,7 @@ export const ROOM_PRESETS = [
     rt60Low: 1.15, rt60Mid: 0.92, rt60High: 0.56,
     predelayMs: 12, density: 0.88, erGain: 0.46,
     tapsMs: [12.0, 18.5, 26.0, 35.0, 47.0, 61.0],
+    dims: { l: 11.0, w: 8.0, h: 3.6 },
     seed: 263
   },
   {
@@ -32,6 +36,7 @@ export const ROOM_PRESETS = [
     rt60Low: 1.45, rt60Mid: 1.65, rt60High: 1.18,
     predelayMs: 9, density: 0.78, erGain: 0.58,
     tapsMs: [8.0, 15.5, 23.0, 31.0, 42.0, 55.0, 72.0],
+    dims: { l: 4.5, w: 3.2, h: 11.0 },
     seed: 307
   },
   {
@@ -39,6 +44,7 @@ export const ROOM_PRESETS = [
     rt60Low: 2.35, rt60Mid: 1.95, rt60High: 1.15,
     predelayMs: 24, density: 0.94, erGain: 0.42,
     tapsMs: [22.0, 34.0, 48.0, 64.0, 82.0, 104.0],
+    dims: { l: 26.0, w: 17.0, h: 14.0 },
     seed: 409
   },
   {
@@ -46,6 +52,7 @@ export const ROOM_PRESETS = [
     rt60Low: 4.40, rt60Mid: 3.60, rt60High: 1.55,
     predelayMs: 42, density: 0.98, erGain: 0.45,
     tapsMs: [38.0, 56.0, 78.0, 102.0, 134.0, 168.0],
+    dims: { l: 36.0, w: 18.0, h: 24.0 },
     seed: 521
   },
   {
@@ -59,6 +66,7 @@ export const ROOM_PRESETS = [
       { f: 234, amp: 0.014, rt: 2.4 },
       { f: 438, amp: 0.008, rt: 1.7 }
     ],
+    dims: { l: 10.45, w: 5.20, h: 5.80 },
     seed: 777
   },
   {
@@ -66,6 +74,7 @@ export const ROOM_PRESETS = [
     rt60Low: 3.10, rt60Mid: 2.65, rt60High: 1.05,
     predelayMs: 85, density: 0.55, erGain: 0.65,
     tapsMs: [88.0, 154.0, 235.0, 340.0, 465.0],
+    dims: { l: 42.0, w: 28.0, h: 30.0 },
     seed: 641
   }
 ];
@@ -872,9 +881,30 @@ export const AcousticDSP = (() => {
     return chosen.sort((a, b) => a.freq - b.freq);
   }
 
+  function computeRoomModes(dims = { l: 4.8, w: 3.6, h: 2.6 }) {
+    const l = Math.max(1.2, Number(dims?.l) || 4.8);
+    const w = Math.max(1.2, Number(dims?.w) || 3.6);
+    const h = Math.max(1.5, Number(dims?.h) || 2.6);
+    const c = 343;
+    const tuples = [
+      [1, 0, 0, 'Length 1st'],
+      [0, 1, 0, 'Width 1st'],
+      [0, 0, 1, 'Height 1st'],
+      [2, 0, 0, 'Length 2nd'],
+      [1, 1, 0, 'Tangential'],
+      [0, 2, 0, 'Width 2nd'],
+      [2, 1, 0, 'Tangential']
+    ];
+    return tuples.map(([nx, ny, nz, kind]) => {
+      const freq = Math.round((c / 2) * Math.sqrt((nx / l) ** 2 + (ny / w) ** 2 + (nz / h) ** 2));
+      return { nx, ny, nz, freq, label: `${freq} Hz (${nx},${ny},${nz} · ${kind})` };
+    }).sort((a, b) => a.freq - b.freq);
+  }
+
   return {
     generateLogSweep, deconvolve, applyCalibration, analyze, classifyTag,
     generatePingBurst, extractPingIR, resampleBuffer, detectRoomResonances,
+    computeRoomModes,
     interpolateStereoIR, synthesizeStereoRoomIR, synthesizeAudition,
     encodeWAV, extractLiveVisuals, computeIRSpectrogram
   };

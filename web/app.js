@@ -56,7 +56,9 @@ const state = {
   absorptionHistory: [],
   beforeSnapshot: null,
   detectedModes: [],
-  detectedModesKey: ''
+  detectedModesKey: '',
+  showResonances: false,
+  showStandingWaves: false
 };
 
 let audioCtx = null;
@@ -98,6 +100,28 @@ let resFreqFloat = null;
 const el = (id) => document.getElementById(id);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
 const getSelectedRoom = () => state.rooms.find((r) => r.id === state.selectedRoomId) || state.rooms[0] || null;
+const getRoomDims = (room) => ({
+  l: Math.max(1.2, Number(room?.dims?.l) || 4.8),
+  w: Math.max(1.2, Number(room?.dims?.w) || 3.6),
+  h: Math.max(1.5, Number(room?.dims?.h) || 2.6)
+});
+
+function syncStandingModeOverlay(room = getSelectedRoom()) {
+  if (!holoEngine) return;
+  const modes = AcousticDSP.computeRoomModes(getRoomDims(room));
+  let best = modes[0] || { nx: 1, ny: 0 };
+  let bestDiff = Infinity;
+  for (const m of modes) {
+    const d = Math.abs(m.freq - state.resFreqHz);
+    if (d < bestDiff) { bestDiff = d; best = m; }
+  }
+  const standingMode = best.ny === 0 && best.nx === 0 ? [1, 1] : [Math.max(1, best.nx), Math.max(0, best.ny)];
+  holoEngine.setOverlayFlags({
+    showResonances: state.showResonances,
+    showStandingWaves: state.showStandingWaves,
+    standingMode
+  });
+}
 
 function buildDemoRooms() {
   const sr = 48000;
@@ -110,6 +134,7 @@ function buildDemoRooms() {
       id: uid(),
       name: preset.name,
       sampleRate: sr,
+      dims: preset.dims ? { ...preset.dims } : { l: 4.8, w: 3.6, h: 2.6 },
       speakerX: 0.5, speakerY: 0.18,
       listenerX: 0.5, listenerY: 0.58,
       acousticTag: cA.acousticTag,
@@ -154,10 +179,17 @@ function loadStore() {
     const demoByName = Object.fromEntries(demos.map((d) => [d.name, d]));
     const restored = (parsed.rooms || []).map((r) => {
       if (r.isDemo && demoByName[r.name]) {
-        return { ...demoByName[r.name], id: r.id, listenerX: r.listenerX ?? 0.5, listenerY: r.listenerY ?? 0.58 };
+        return {
+          ...demoByName[r.name],
+          id: r.id,
+          dims: r.dims || demoByName[r.name].dims,
+          listenerX: r.listenerX ?? 0.5,
+          listenerY: r.listenerY ?? 0.58
+        };
       }
       return {
         ...r,
+        dims: r.dims || { l: 4.5, w: 3.6, h: 2.6 },
         positions: (r.positions || []).map((p) => ({
           ...p,
           irLeft: p.irLeft ? new Float32Array(p.irLeft) : undefined,
@@ -258,7 +290,7 @@ function syncConvolverIR() {
 
     const p0 = room.positions[0];
     const rt = (p0.rt60 || 0.6) * state.decayScale;
-    const wallReflect = Math.max(0.14, Math.min(0.92, (0.22 + Math.log10(1 + rt * 2.2) * 0.68) * (1 - state.damping * 0.45)));
+    const wallReflect = Math.max(0.03, Math.min(0.92, (Math.max(0, Math.log10(1 + rt * 1.8) - 0.14) * 0.85) * (1 - state.damping * 0.45)));
     let maxIdx = 12;
     if (p0.spectrumDb && p0.spectrumDb.length) {
       maxIdx = p0.spectrumDb.reduce((best, v, idx, arr) => (v > arr[best] ? idx : best), 0);
@@ -271,6 +303,7 @@ function syncConvolverIR() {
       modeOrder,
       envelopment: (p0.envelopment || 45) / 100
     });
+    syncStandingModeOverlay(room);
   }
 }
 
@@ -703,8 +736,9 @@ async function startResonanceTuner() {
     state.resRunning = true;
     state.resBaselineDb = null;
     state.absorptionHistory = [];
-    el('btn-res-tone').textContent = '■ Stop Tone + Monitor';
-    el('res-delta-readout').textContent = 'Calibrating 0.0 dB...';
+    if (el('btn-res-tone')) el('btn-res-tone').textContent = '■ Stop Tone + Monitor';
+    if (el('btn-quick-tone')) el('btn-quick-tone').textContent = '■ Stop Tone';
+    if (el('res-delta-readout')) el('res-delta-readout').textContent = 'Calibrating 0.0 dB...';
   } catch (err) {
     el('res-delta-readout').textContent = `Mic error: ${err.message}`;
     stopResonanceTuner();
@@ -726,12 +760,14 @@ function stopResonanceTuner() {
   resAnalyser = null; resFreqFloat = null;
   state.resRunning = false;
   if (el('btn-res-tone')) el('btn-res-tone').textContent = '▶ Play Tone + Monitor';
+  if (el('btn-quick-tone')) el('btn-quick-tone').textContent = '▶ Play Tone';
 }
 
 function updateResonanceFrequency(hz) {
   state.resFreqHz = Math.max(35, Math.min(450, Math.round(hz)));
   if (el('sl-res-freq')) el('sl-res-freq').value = String(state.resFreqHz);
   if (el('val-res-freq')) el('val-res-freq').textContent = `${state.resFreqHz}Hz`;
+  syncStandingModeOverlay(getSelectedRoom());
   if (resOsc && audioCtx) {
     resOsc.frequency.setTargetAtTime(state.resFreqHz, audioCtx.currentTime, 0.03);
     if (resLfoGain) resLfoGain.gain.setTargetAtTime(state.resFreqHz * 0.04, audioCtx.currentTime, 0.03);
@@ -751,6 +787,7 @@ function createNewRoom(customName = '', initialPositions = []) {
     id: uid(),
     name: cleanName,
     sampleRate: audioCtx ? audioCtx.sampleRate : 48000,
+    dims: { l: 4.5, w: 3.6, h: 2.6 },
     speakerX: 0.5, speakerY: 0.2, listenerX: 0.5, listenerY: 0.65,
     acousticTag: tag,
     isDemo: false,
@@ -935,6 +972,30 @@ function renderUI() {
       ? (room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length).toFixed(2)
       : '0.00';
     el('holo-telemetry').textContent = `72×64 STFT · 96×96 WAVE · RT60 ${avgRT}s`;
+
+    const dims = getRoomDims(room);
+    if (el('dim-l') && document.activeElement !== el('dim-l')) el('dim-l').value = dims.l.toFixed(1);
+    if (el('dim-w') && document.activeElement !== el('dim-w')) el('dim-w').value = dims.w.toFixed(1);
+    if (el('dim-h') && document.activeElement !== el('dim-h')) el('dim-h').value = dims.h.toFixed(1);
+    const modes = AcousticDSP.computeRoomModes(dims);
+    if (el('dim-modes-hint') && modes.length >= 2) {
+      el('dim-modes-hint').textContent = `Modes: ${modes[0].freq} / ${modes[1].freq} / ${modes[2]?.freq || '—'} Hz`;
+    }
+    const qModes = el('standing-quick-modes');
+    if (qModes) {
+      qModes.innerHTML = '';
+      modes.slice(0, 4).forEach((m) => {
+        const mb = document.createElement('button');
+        mb.className = `chip${Math.abs(state.resFreqHz - m.freq) <= 4 ? ' selected' : ''}`;
+        mb.textContent = `${m.freq}Hz (${m.nx},${m.ny},${m.nz})`;
+        mb.onclick = () => {
+          updateResonanceFrequency(m.freq);
+          renderUI();
+        };
+        qModes.appendChild(mb);
+      });
+    }
+    if (el('btn-quick-tone')) el('btn-quick-tone').textContent = state.resRunning ? '■ Stop Tone' : '▶ Play Tone';
   }
 
   // Rooms list
@@ -968,7 +1029,7 @@ function bindEvents() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.onclick = () => {
       state.activeTab = btn.dataset.tab;
-      if (state.activeTab !== 'dynamics' && state.resRunning) stopResonanceTuner();
+      if (state.activeTab !== 'dynamics' && state.activeTab !== 'live' && state.resRunning) stopResonanceTuner();
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${state.activeTab}`));
       renderUI();
@@ -1121,6 +1182,39 @@ function bindEvents() {
   };
   el('view-wave').onclick = () => setHoloMode('wave');
   el('view-spectro').onclick = () => setHoloMode('spectrogram');
+  el('ov-resonance').onclick = () => {
+    state.showResonances = !state.showResonances;
+    el('ov-resonance').classList.toggle('selected', state.showResonances);
+    if (state.showResonances) setHoloMode('wave');
+    syncStandingModeOverlay(getSelectedRoom());
+  };
+  el('ov-standing').onclick = () => {
+    state.showStandingWaves = !state.showStandingWaves;
+    el('ov-standing').classList.toggle('selected', state.showStandingWaves);
+    el('standing-quick-bar').classList.toggle('hidden', !state.showStandingWaves);
+    if (state.showStandingWaves) setHoloMode('wave');
+    syncStandingModeOverlay(getSelectedRoom());
+    renderUI();
+  };
+  el('btn-quick-tone').onclick = startResonanceTuner;
+
+  ['dim-l', 'dim-w', 'dim-h'].forEach((id) => {
+    const inp = el(id);
+    if (!inp) return;
+    inp.onchange = () => {
+      const room = getSelectedRoom();
+      if (!room) return;
+      const d = getRoomDims(room);
+      const val = Math.max(1.2, Math.min(80, parseFloat(inp.value) || 3.6));
+      if (id === 'dim-l') d.l = val;
+      if (id === 'dim-w') d.w = val;
+      if (id === 'dim-h') d.h = val;
+      room.dims = d;
+      saveStore();
+      syncConvolverIR();
+      renderUI();
+    };
+  });
   el('layer-orbit').onclick = () => {
     if (!holoEngine) return;
     holoEngine.autoOrbit = !holoEngine.autoOrbit;
@@ -1245,8 +1339,7 @@ function startAnimationLoop() {
     if (state.activeTab === 'dynamics') {
       if (el('standing-wave-canvas')) {
         const room = getSelectedRoom();
-        const rt = room?.positions?.[0]?.rt60 || 0.8;
-        drawStandingWaveMap(el('standing-wave-canvas'), state.resFreqHz, Math.min(0.9, 0.25 + rt * 0.2), t);
+        drawStandingWaveMap(el('standing-wave-canvas'), state.resFreqHz, getRoomDims(room), t);
       }
       if (state.resRunning && resAnalyser && resFreqFloat && audioCtx) {
         const nowMs = performance.now();

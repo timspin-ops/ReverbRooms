@@ -180,6 +180,13 @@
             <span id="live-room-name" class="pill-badge">Warm Vocal Studio</span>
           </div>
           <div id="quick-room-chips" class="chip-row"></div>
+          <div class="dims-bar">
+            <span class="label-sm">Room (m):</span>
+            <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
+            <label class="dim-field">W <input id="dim-w" type="number" min="1.5" max="80" step="0.1" value="3.0" /></label>
+            <label class="dim-field">H <input id="dim-h" type="number" min="1.8" max="60" step="0.1" value="2.5" /></label>
+            <span id="dim-modes-hint" class="muted-xs">f₁ = 48 / 57 Hz</span>
+          </div>
           <div class="holo-stage">
             <canvas id="holo-canvas" class="holo-canvas"></canvas>
             <div class="holo-hud-top">
@@ -195,11 +202,18 @@
             <div id="holo-axis-caption" class="holo-hud-bottom">Spatial Wave Field (Room X × Z) · Real IR Decay &amp; Wall Reflections · Drag to orbit</div>
           </div>
           <div class="chip-row">
-            <button id="view-wave" class="chip selected">3D Room Wave Field</button>
+            <button id="view-wave" class="chip selected">3D Room Waves</button>
+            <button id="ov-resonance" class="chip">Show Resonances</button>
+            <button id="ov-standing" class="chip">Show Standing Waves</button>
             <button id="view-spectro" class="chip">3D Spectrogram</button>
             <button id="spec-live" class="chip selected hidden">Live Flow</button>
             <button id="spec-ir" class="chip hidden">Room IR</button>
             <button id="layer-orbit" class="chip selected">Auto-Orbit</button>
+          </div>
+          <div id="standing-quick-bar" class="dims-bar hidden">
+            <span class="label-sm">Standing Mode:</span>
+            <div id="standing-quick-modes" class="chip-row"></div>
+            <button id="btn-quick-tone" class="hud-btn">▶ Play Tone</button>
           </div>
         </div>
 

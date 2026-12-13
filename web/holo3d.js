@@ -112,6 +112,8 @@ uniform vec4 uEnv1;
 uniform vec4 uEnv2;
 uniform vec4 uEnv3;
 uniform vec4 uAudio; // bass, mid, high, rms
+uniform float uShowStanding;
+uniform vec2 uStandingMode;
 
 varying vec3 vWorldPos;
 varying vec3 vNorm;
@@ -139,7 +141,7 @@ float evalField(vec2 p) {
   float env = sampleEnv(np.x);
   float k = (11.0 + uModeParams.y * 3.0 + uAudio.z * 8.0) * (1.0 - uDamping * 0.32);
   float spd = 5.4 + uAudio.y * 2.4;
-  float wr = clamp(uWallReflect, 0.12, 0.92);
+  float wr = clamp(uWallReflect, 0.03, 0.92);
 
   // Calm glassy rest state when silent; wakes up in lockstep with live sound & room IR envelope
   float active = clamp(uWaveEnergy, 0.0, 1.25);
@@ -151,31 +153,41 @@ float evalField(vec2 p) {
     vec2 s2 = vec2( 2.0 * uHalfSize.x - uSource.x, uSource.y);
     vec2 s3 = vec2(uSource.x, -2.0 * uHalfSize.y - uSource.y);
     vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
+    float airAbs = 1.65 - wr * 1.35;
 
-    f += sin(length(p - s0) * k - uTime * spd) / (1.0 + length(p - s0) * 1.0);
-    f += sin(length(p - s1) * k - uTime * spd) * wr / (1.0 + length(p - s1) * 1.0);
-    f += sin(length(p - s2) * k - uTime * spd) * wr / (1.0 + length(p - s2) * 1.0);
-    f += sin(length(p - s3) * k - uTime * spd) * wr / (1.0 + length(p - s3) * 1.0);
-    f += sin(length(p - s4) * k - uTime * spd) * wr / (1.0 + length(p - s4) * 1.0);
+    float l0 = length(p - s0);
+    float l1 = length(p - s1);
+    float l2 = length(p - s2);
+    float l3 = length(p - s3);
+    float l4 = length(p - s4);
+
+    f += sin(l0 * k - uTime * spd) * exp(-l0 * airAbs) / (1.0 + l0 * 0.85);
+    f += sin(l1 * k - uTime * spd) * wr * exp(-l1 * airAbs) / (1.0 + l1 * 0.85);
+    f += sin(l2 * k - uTime * spd) * wr * exp(-l2 * airAbs) / (1.0 + l2 * 0.85);
+    f += sin(l3 * k - uTime * spd) * wr * exp(-l3 * airAbs) / (1.0 + l3 * 0.85);
+    f += sin(l4 * k - uTime * spd) * wr * exp(-l4 * airAbs) / (1.0 + l4 * 0.85);
 
     float mOrd = max(1.0, floor(uModeParams.y + 0.5));
     float mode = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y);
-    f += mode * (0.22 + uModeParams.z * 0.45 + uAudio.x * 1.1) * uModeParams.x;
-    f *= (0.28 + env * 1.15) * active * 0.095;
+    f += mode * (0.12 + wr * 0.95) * (0.22 + uModeParams.z * 0.45 + uAudio.x * 1.1) * uModeParams.x;
+    f *= (0.18 + env * 1.15) * active * 0.095;
+  } else if (uShowStanding > 0.5) {
+    f = cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y) * 0.032 * sin(uTime * 3.2);
   } else {
     // Subtle etched room eigenmode contour when silent
     float mOrd = max(1.0, floor(uModeParams.y + 0.5));
-    f = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y) * 0.005;
+    f = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y) * 0.004;
   }
 
   return f;
 }
 
 float evalShock(vec2 p) {
-  if (uPulseAmp < 0.01 || uPulseAge < 0.0) return 0.0;
+  float maxAge = max(0.28, uRT60 * 1.1);
+  if (uPulseAmp < 0.01 || uPulseAge < 0.0 || uPulseAge > maxAge) return 0.0;
   float r = uPulseAge * 3.2;
-  float dec = exp(-uPulseAge / max(0.35, uRT60 * 0.65)) * uPulseAmp;
-  float wr = clamp(uWallReflect, 0.12, 0.92);
+  float dec = exp(-uPulseAge / max(0.08, uRT60 * 0.45)) * uPulseAmp;
+  float wr = clamp(uWallReflect, 0.03, 0.92);
   float w = 0.0;
   vec2 s0 = uSource;
   vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
@@ -219,6 +231,9 @@ uniform vec2 uHalfSize;
 uniform vec2 uSource;
 uniform vec2 uListener;
 uniform float uAlpha;
+uniform float uShowResonance;
+uniform float uShowStanding;
+uniform vec2 uStandingMode;
 
 varying vec3 vWorldPos;
 varying vec3 vNorm;
@@ -245,6 +260,20 @@ void main() {
   vec3 col = normH >= 0.0 ? mix(cZero, cPos, normH) : mix(cZero, cNeg, -normH);
   col = mix(col, cShock, clamp(vShock * 0.85, 0.0, 1.0));
   col = col * (0.45 + diff * 0.8) + vec3(spec);
+
+  vec2 np = clamp((vXZ + uHalfSize) / (2.0 * uHalfSize), 0.0, 1.0);
+  if (uShowStanding > 0.5) {
+    float pStand = abs(cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y));
+    vec3 stCol = mix(vec3(0.08, 0.06, 0.24), vec3(0.98, 0.72, 0.20), smoothstep(0.18, 0.92, pStand));
+    col = mix(col, stCol, 0.62);
+  }
+  if (uShowResonance > 0.5) {
+    vec2 wallDist = min(np, 1.0 - np);
+    float wallGlow = exp(-min(wallDist.x, wallDist.y) * 9.0);
+    float cornerGlow = exp(-(wallDist.x * wallDist.x + wallDist.y * wallDist.y) * 26.0);
+    float resHot = clamp(cornerGlow * 1.05 + wallGlow * 0.42, 0.0, 1.0);
+    col = mix(col, vec3(0.98, 0.36, 0.48), resHot * 0.68);
+  }
 
   // Subtle cymatic contour rings
   float iso = abs(fract(vHeight * 24.0) - 0.5);
@@ -343,6 +372,9 @@ export class HoloAcousticEngine {
     this.audio = [0, 0, 0, 0];
     this.pulseStart = -10;
     this.pulseAmp = 0;
+    this.showResonance = false;
+    this.showStanding = false;
+    this.standingMode = [1, 1];
 
     if (!this.gl) return;
     this.initGL();
@@ -539,8 +571,11 @@ export class HoloAcousticEngine {
       ? room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length
       : 0.6;
     this.rt60 = rt;
+    const dims = room.dims || { l: 4.8, w: 3.6, h: 2.6 };
+    const rawRatio = (Number(dims.l) || 4.8) / Math.max(1.0, Number(dims.w) || 3.6);
+    const ratio = Math.max(0.45, Math.min(2.2, rawRatio));
     const scale = Math.max(1.05, Math.min(1.75, 1.0 + Math.log10(1 + rt * 1.4) * 0.72));
-    this.roomHalf = [1.45 * scale, 1.35 * scale];
+    this.roomHalf = [1.42 * scale * Math.sqrt(ratio), (1.42 * scale) / Math.sqrt(ratio)];
     // Align Source -> Back Wall propagation along +X (matching Spectrogram's t=0 -> tail axis!)
     this.sourceXZ = [(room.speakerY * 2 - 1) * this.roomHalf[0] * 0.85, (room.speakerX * 2 - 1) * this.roomHalf[1] * 0.85];
     this.listenerXZ = [(room.listenerY * 2 - 1) * this.roomHalf[0] * 0.85, (room.listenerX * 2 - 1) * this.roomHalf[1] * 0.85];
@@ -572,6 +607,14 @@ export class HoloAcousticEngine {
     this.wallReflect = wallReflect ?? 0.55;
     this.damping = damping ?? 0.18;
     this.modeParams = [warmthBR ?? 1.0, modeOrder ?? 2.0, envelopment ?? 0.5];
+  }
+
+  setOverlayFlags({ showResonances, showStandingWaves, standingMode }) {
+    if (showResonances !== undefined) this.showResonance = !!showResonances;
+    if (showStandingWaves !== undefined) this.showStanding = !!showStandingWaves;
+    if (standingMode && standingMode.length === 2) {
+      this.standingMode = [Math.max(1, standingMode[0]), Math.max(0, standingMode[1])];
+    }
   }
 
   triggerPulse(strength = 1.0) {
@@ -622,7 +665,8 @@ export class HoloAcousticEngine {
     gl.enable(gl.DEPTH_TEST);
 
     const pulseAge = nowSec - this.pulseStart;
-    const activeAmp = pulseAge < 4.5 ? this.pulseAmp : 0.0;
+    const maxPulseAge = Math.max(0.28, this.rt60 * 1.1);
+    const activeAmp = (pulseAge >= 0 && pulseAge < maxPulseAge) ? this.pulseAmp : 0.0;
     const scanFrac = pulseAge >= 0 && pulseAge < 2.2 ? pulseAge / 1.8 : -1.0;
 
     // Sync wave energy envelope with live audio + room RT60 decay (calm when silent)
@@ -632,7 +676,7 @@ export class HoloAcousticEngine {
     if (liveRms > this.waveEnergy) {
       this.waveEnergy = this.waveEnergy * 0.4 + liveRms * 0.6;
     } else {
-      const decay = Math.exp(-dt / Math.max(0.25, this.rt60 * 0.55));
+      const decay = Math.exp(-dt / Math.max(0.06, this.rt60 * 0.22));
       this.waveEnergy = Math.max(liveRms, this.waveEnergy * decay);
     }
     if (this.waveEnergy < 0.006) this.waveEnergy = 0.0;
@@ -681,6 +725,9 @@ export class HoloAcousticEngine {
       gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uAudio'), this.audio);
       gl.uniform3fv(gl.getUniformLocation(this.waveProg, 'uEye'), eye);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uShowResonance'), this.showResonance ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uShowStanding'), this.showStanding ? 1.0 : 0.0);
+      gl.uniform2fv(gl.getUniformLocation(this.waveProg, 'uStandingMode'), this.standingMode);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.waveIdxBuf);
       gl.drawElements(gl.TRIANGLES, this.waveIdxCount, gl.UNSIGNED_SHORT, 0);

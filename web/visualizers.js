@@ -964,13 +964,23 @@ export function drawArchitecturalSplash(canvas, t = 0) {
   ctx.restore();
 }
 
-export function drawStandingWaveMap(canvas, freqHz = 110, wallReflect = 0.65, t = 0) {
+export function drawStandingWaveMap(canvas, freqHz = 110, dims = { l: 4.8, w: 3.6, h: 2.6 }, t = 0) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const padX = 14, padT = 22, padB = 24;
-  const rx = padX, ry = padT, rw = w - padX * 2, rh = h - padT - padB;
+  const padX = 14, padT = 24, padB = 24;
+  const maxW = w - padX * 2, maxH = h - padT - padB;
+  const d = (typeof dims === 'object' && dims) ? dims : { l: 4.8, w: 3.6, h: 2.6 };
+  const roomL = Math.max(1.2, Number(d.l) || 4.8);
+  const roomW = Math.max(1.2, Number(d.w) || 3.6);
+  const ratio = Math.max(0.45, Math.min(2.2, roomL / roomW));
+  let rw = maxW, rh = rw / ratio;
+  if (rh > maxH) {
+    rh = maxH;
+    rw = rh * ratio;
+  }
+  const rx = (w - rw) * 0.5, ry = padT + (maxH - rh) * 0.5;
 
-  const nx = Math.max(1, Math.min(5, Math.round((2 * 4.8 * freqHz) / 343)));
-  const ny = Math.max(1, Math.min(4, Math.round((2 * 3.6 * freqHz) / 343)));
+  const nx = Math.max(1, Math.min(6, Math.round((2 * roomL * freqHz) / 343)));
+  const ny = Math.max(1, Math.min(5, Math.round((2 * roomW * freqHz) / 343)));
   const cols = 38, rows = 24;
   const cw = rw / cols, ch = rh / rows;
   const pulse = 0.78 + 0.22 * Math.sin(t * 3.2);
@@ -996,18 +1006,18 @@ export function drawStandingWaveMap(canvas, freqHz = 110, wallReflect = 0.65, t 
 
   ctx.font = '700 9px ui-monospace, monospace';
   ctx.fillStyle = 'rgba(10,13,23,0.82)';
-  ctx.fillRect(rx + 6, ry + 6, 86, 16);
-  ctx.fillRect(rx + rw - 92, ry + 6, 86, 16);
+  ctx.fillRect(rx + 6, ry + 6, 78, 15);
+  ctx.fillRect(rx + rw - 84, ry + 6, 78, 15);
   ctx.fillStyle = THEME.amber;
   ctx.textAlign = 'left';
-  ctx.fillText('TRAP ZONE', rx + 12, ry + 17);
+  ctx.fillText('TRAP ZONE', rx + 11, ry + 16);
   ctx.textAlign = 'right';
-  ctx.fillText('TRAP ZONE', rx + rw - 12, ry + 17);
+  ctx.fillText('TRAP ZONE', rx + rw - 11, ry + 16);
 
   const lambda = (343 / Math.max(20, freqHz)).toFixed(2);
   ctx.fillStyle = THEME.cyan;
   ctx.textAlign = 'left';
-  ctx.fillText(`Mode (${nx}, ${ny}) · ${Math.round(freqHz)} Hz · λ = ${lambda}m`, rx, 14);
+  ctx.fillText(`${roomL.toFixed(1)}×${roomW.toFixed(1)}m · Mode (${nx},${ny}) · ${Math.round(freqHz)}Hz · λ=${lambda}m`, 14, 15);
   ctx.fillStyle = 'rgba(238,243,255,0.78)';
   ctx.textAlign = 'center';
   ctx.fillText('Bright Amber = High-Pressure Boom · Dark Indigo = Null Valley (Place traps/furniture on Amber)', w * 0.5, h - 6);

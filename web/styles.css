@@ -244,3 +244,17 @@ html, body {
 .splash-title { margin: 0; font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; }
 .splash-sub { margin: 0; font-size: 0.88rem; color: var(--muted); line-height: 1.45; }
 .splash-btn { max-width: 240px; margin-top: 4px; }
+
+.dims-bar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 6px 10px; border-radius: 10px;
+  background: rgba(10, 13, 23, 0.55); border: 1px solid var(--border);
+}
+.dim-field {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 0.74rem; color: var(--muted); font-family: ui-monospace, monospace;
+}
+.dim-field input {
+  width: 54px; background: #0d111e; color: var(--text);
+  border: 1px solid var(--border); border-radius: 7px; padding: 3px 6px; font-size: 0.78rem;
+}
