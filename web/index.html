@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReverbRooms — Acoustic Space Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <h1>ReverbRooms</h1>
+        <span class="badge">PC Studio</span>
+      </div>
+      <div id="active-room-pill" class="room-pill">Warm Studio</div>
+    </header>
+
+    <main class="content">
+      <!-- TAB 1: CAPTURE -->
+      <section id="tab-capture" class="tab-panel active">
+        <div class="card route-card">
+          <div class="route-row">
+            <div>
+              <div class="label-sm">Input Microphone</div>
+              <select id="mic-select" class="select-input">
+                <option value="">Default Microphone</option>
+              </select>
+            </div>
+            <button id="refresh-mics-btn" class="btn-ghost" title="Refresh audio devices">↻</button>
+          </div>
+          <div id="route-hint" class="muted-xs">Tip: Connect your Bluetooth speaker as Windows default output, then run Step 1 near your PC mic.</div>
+        </div>
+
+        <div class="card orb-card">
+          <canvas id="orb-canvas" class="orb-canvas"></canvas>
+          <div class="orb-overlay">
+            <div id="orb-title" class="orb-title">Warm Studio</div>
+            <div id="orb-status" class="muted-xs">Ready</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="cyan">Step 1 · Near-Field Calibration</h2>
+            <span id="cal-badge" class="pill-badge hidden">Calibrated</span>
+          </div>
+          <p class="muted-sm">Hold the speaker ~15 cm from the mic and run the sweep to strip out speaker &amp; mic coloration before room captures.</p>
+          <button id="btn-calibrate" class="btn btn-cyan">Run Near-Field Calibration</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="violet">Step 2 · Multi-Position Room Capture</h2>
+            <button id="btn-new-room-1" class="link-btn">+ New Room</button>
+          </div>
+          <div id="spot-chips" class="chip-row"></div>
+          <button id="btn-capture-spot" class="btn btn-violet">Capture "Center" Sweep</button>
+          <div id="captured-summary" class="muted-xs"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: DYNAMICS -->
+      <section id="tab-dynamics" class="tab-panel">
+        <div class="kpi-grid">
+          <div class="kpi"><span class="muted-xs">RT60</span><strong id="kpi-rt60" class="cyan">—</strong></div>
+          <div class="kpi"><span class="muted-xs">EDT</span><strong id="kpi-edt" class="violet">—</strong></div>
+          <div class="kpi"><span class="muted-xs">C50</span><strong id="kpi-c50" class="mint">—</strong></div>
+          <div class="kpi"><span class="muted-xs">Type</span><strong id="kpi-tag" class="amber">—</strong></div>
+        </div>
+
+        <div class="card">
+          <h2 class="cyan">3D Spectral Decay Waterfall</h2>
+          <canvas id="waterfall-canvas" class="viz-canvas tall"></canvas>
+        </div>
+
+        <div class="card">
+          <h2 class="amber">Energy-Time Curve &amp; Wall Echo Radar</h2>
+          <canvas id="etc-canvas" class="viz-canvas"></canvas>
+        </div>
+
+        <div class="card">
+          <h2 class="mint">Room Frequency Resonance &amp; Band RT60</h2>
+          <canvas id="freq-canvas" class="viz-canvas short"></canvas>
+          <div id="band-bars" class="band-bars"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: LIVE ROOM -->
+      <section id="tab-live" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="mint">Walkable Acoustic Space</h2>
+            <span id="live-room-name" class="muted-xs">Warm Studio</span>
+          </div>
+          <canvas id="floorplan-canvas" class="floorplan-canvas"></canvas>
+          <div class="muted-xs">Drag the glowing green listener handle to morph reverb &amp; early reflections in real time.</div>
+        </div>
+
+        <div class="card">
+          <h2 class="cyan">Audition Inside Room</h2>
+          <div class="audition-row">
+            <button class="btn-soft" data-preset="Chord">Chord</button>
+            <button class="btn-soft" data-preset="Snare">Snare</button>
+            <button class="btn-soft" data-preset="Voice">Voice</button>
+            <label class="btn-soft file-btn">
+              Load Audio
+              <input id="audio-file-input" type="file" accept="audio/*" hidden />
+            </label>
+          </div>
+          <div id="file-player-bar" class="file-bar hidden">
+            <span id="file-name" class="muted-xs"></span>
+            <button id="btn-stop-audio" class="link-btn danger">Stop</button>
+          </div>
+          <label class="toggle-row">
+            <div>
+              <div><strong>Live Mic Monitor</strong></div>
+              <div class="amber-xs">Use headphones to prevent acoustic feedback</div>
+            </div>
+            <input id="toggle-live-mic" type="checkbox" />
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="slider-row">
+            <span>Wet / Dry</span>
+            <input id="sl-wet" type="range" min="0" max="1" step="0.01" value="0.65" />
+            <span id="val-wet" class="mono">65%</span>
+          </div>
+          <div class="slider-row">
+            <span>Decay Scale</span>
+            <input id="sl-decay" type="range" min="0.35" max="1.35" step="0.01" value="1.0" />
+            <span id="val-decay" class="mono">100%</span>
+          </div>
+          <div class="slider-row">
+            <span>Wall Damping</span>
+            <input id="sl-damp" type="range" min="0" max="0.95" step="0.01" value="0.25" />
+            <span id="val-damp" class="mono">25%</span>
+          </div>
+          <div class="slider-row">
+            <span>Stereo Width</span>
+            <input id="sl-width" type="range" min="0" max="1" step="0.01" value="0.75" />
+            <span id="val-width" class="mono">75%</span>
+          </div>
+          <button id="btn-export-wav" class="btn btn-violet">Export Stereo .WAV Impulse Response</button>
+        </div>
+      </section>
+
+      <!-- TAB 4: ROOMS -->
+      <section id="tab-rooms" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="cyan">Saved &amp; Demo Rooms</h2>
+            <button id="btn-new-room-2" class="btn-soft">+ New Room</button>
+          </div>
+          <div id="rooms-list" class="rooms-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar">
+      <button class="tab-btn active" data-tab="capture">Capture</button>
+      <button class="tab-btn" data-tab="dynamics">Dynamics</button>
+      <button class="tab-btn" data-tab="live">Live Room</button>
+      <button class="tab-btn" data-tab="rooms">Rooms</button>
+    </nav>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

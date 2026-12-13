@@ -1,6 +1,11 @@
 # ReverbRooms
 
-Native iOS SwiftUI + Accelerate (`vDSP`) app for capturing real room acoustics with an iPhone microphone and Bluetooth speaker, calibrating out hardware coloration, analyzing room dynamics, and playing audio inside the captured space in real time.
+Native iOS SwiftUI + Accelerate (`vDSP`) app—plus a full-parity **PC Browser Studio** (`web/`)—for capturing real room acoustics with a microphone and Bluetooth speaker, calibrating out hardware coloration, analyzing room dynamics, and playing audio inside the captured space in real time.
+
+## Run Instantly on Windows PC (Browser Studio)
+
+1. Double-click **`Launch-ReverbRooms-Web.bat`** in the repo folder.
+2. It starts a local server at `http://localhost:8765/` and opens your browser with all 4 tabs (**Capture**, **Dynamics**, **Live Room**, **Rooms**), WebAudio convolution, local audio file auditioning, and `.wav` IR export.
 
 ## GitHub Actions CI Build (No Mac Required)
 
