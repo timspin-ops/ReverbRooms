@@ -15,15 +15,15 @@ Native iOS SwiftUI + Accelerate (`vDSP`) app—plus a full-parity **PC Browser S
 
 ## Deploy to TestFlight (GitHub Actions)
 
+No `.p12` certificate or provisioning profile is needed — the workflow uses Xcode Cloud-Managed Distribution directly with your App Store Connect `.p8` API key.
+
 1. Register an app record in **App Store Connect** matching your Bundle ID (default `com.reverbrooms.app`, or set `APP_BUNDLE_ID`).
-2. In your GitHub repo (**Settings → Secrets and variables → Actions**), add:
+2. In your GitHub repo (**Settings → Secrets and variables → Actions**), add only these 4 required secrets:
    - `APPLE_TEAM_ID` — 10-character Apple Developer Team ID
-   - `APP_STORE_CONNECT_KEY_ID` — App Store Connect API Key ID
+   - `APP_STORE_CONNECT_KEY_ID` — App Store Connect API Key ID (must have Admin or App Manager role for Cloud-Managed Distribution)
    - `APP_STORE_CONNECT_ISSUER_ID` — App Store Connect Issuer ID
    - `APP_STORE_CONNECT_API_KEY_P8` — contents (or base64) of your `.p8` key
-   - `BUILD_CERTIFICATE_BASE64` — base64-encoded Apple Distribution `.p12` certificate
-   - `P12_PASSWORD` — password for the `.p12` certificate
-   - Optional: `PROVISIONING_PROFILE_BASE64` (App Store Distribution `.mobileprovision`, otherwise Xcode uses Automatic Signing) and `APP_BUNDLE_ID`
+   - *(Optional)* `APP_BUNDLE_ID` (if not using `com.reverbrooms.app`)
 3. Open **Actions → Deploy to TestFlight → Run workflow**.
 
 ## Capture Workflow
