@@ -1,7 +1,7 @@
 import { AcousticDSP, ROOM_PRESETS } from './dsp.js';
 import {
   drawWaterfall3D, drawETCRadar, drawFrequencyResonance,
-  drawFloorplan, drawLiveOutputMeter, drawCaptureComparison
+  drawFloorplan, drawLiveOutputMeter, drawCaptureComparison, drawPlacementGuide
 } from './visualizers.js';
 import { HoloAcousticEngine } from './holo3d.js';
 
@@ -23,6 +23,8 @@ const state = {
   captureMode: 'sweep', // 'sweep' | 'ping'
   compareMode: 'overlay', // 'overlay' | 'delta'
   autoGain: true,
+  guideMode: 'Center', // 'STD' | spot name
+  sessionPositions: [],
   countdownRemaining: 0,
   isRecording: false,
   captureProgress: 0,
@@ -280,6 +282,7 @@ async function runSweepCapture(isCalibration) {
   if (state.isRecording) return;
   state.isRecording = true;
   state.captureProgress = 0;
+  state.guideMode = isCalibration ? 'STD' : state.selectedSpot.name;
 
   let stream = null, micSrc = null, recNode = null;
   try {
@@ -416,21 +419,23 @@ async function runSweepCapture(isCalibration) {
       };
       state.status = 'Hardware calibration complete.';
     } else {
+      const pos = {
+        name: state.selectedSpot.name, x: state.selectedSpot.x, y: state.selectedSpot.y,
+        irSamples: Array.from(ir), ...analysis
+      };
+      const sIdx = state.sessionPositions.findIndex((p) => p.name === pos.name);
+      if (sIdx >= 0) state.sessionPositions[sIdx] = pos; else state.sessionPositions.push(pos);
+
       const room = getSelectedRoom();
-      if (room) {
-        const pos = {
-          name: state.selectedSpot.name, x: state.selectedSpot.x, y: state.selectedSpot.y,
-          irSamples: Array.from(ir), ...analysis
-        };
+      if (room && !room.isDemo) {
         const idx = room.positions.findIndex((p) => p.name === pos.name);
         if (idx >= 0) room.positions[idx] = pos; else room.positions.push(pos);
-        room.isDemo = false;
         room.sampleRate = sr;
         const avgRT = room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length;
         room.acousticTag = AcousticDSP.classifyTag(avgRT, pos.spectrumDb);
         syncConvolverIR();
-        state.status = `Captured (RT60 ${analysis.rt60.toFixed(2)}s)`;
       }
+      state.status = `Captured ${pos.name} (RT60 ${analysis.rt60.toFixed(2)}s) — click Save Room below!`;
     }
     saveStore();
   } catch (err) {
@@ -440,6 +445,7 @@ async function runSweepCapture(isCalibration) {
     state.isRecording = false;
     state.countdownRemaining = 0;
     state.level = 0;
+    state.guideMode = state.selectedSpot.name;
     capAnalyser = null; capFreqBins = null;
     renderUI();
   }
@@ -622,19 +628,28 @@ function stopHoldTalk() {
   holdChunks = [];
 }
 
-function createNewRoom() {
-  const name = prompt('Enter new room name (e.g. Garage, Living Room):', 'Living Room');
-  if (!name) return;
+function createNewRoom(customName = '', initialPositions = []) {
+  const customCount = state.rooms.filter((r) => !r.isDemo).length + 1;
+  const cleanName = (customName || '').trim() || `Captured Room ${customCount}`;
+  const positions = initialPositions.map((p) => ({ ...p }));
+  const avgRT = positions.length ? positions.reduce((a, p) => a + p.rt60, 0) / positions.length : 0;
+  const tag = positions.length ? AcousticDSP.classifyTag(avgRT, positions[0].spectrumDb) : 'Uncaptured';
+
   const room = {
-    id: uid(), name: name.trim() || 'Captured Room',
+    id: uid(),
+    name: cleanName,
     sampleRate: audioCtx ? audioCtx.sampleRate : 48000,
     speakerX: 0.5, speakerY: 0.2, listenerX: 0.5, listenerY: 0.65,
-    acousticTag: 'Uncaptured', isDemo: false, positions: []
+    acousticTag: tag,
+    isDemo: false,
+    positions
   };
   state.rooms.unshift(room);
   state.selectedRoomId = room.id;
   saveStore();
+  syncConvolverIR();
   renderUI();
+  return room;
 }
 
 function renderUI() {
@@ -654,12 +669,17 @@ function renderUI() {
 
   const chips = el('spot-chips');
   chips.innerHTML = '';
+  const activeCapturedSpots = state.sessionPositions.length ? state.sessionPositions : (!room?.isDemo ? (room?.positions || []) : []);
   PRESET_SPOTS.forEach((spot) => {
     const btn = document.createElement('button');
-    const captured = room?.positions?.some((p) => p.name === spot.name);
+    const captured = activeCapturedSpots.some((p) => p.name === spot.name);
     btn.className = `chip${state.selectedSpot.name === spot.name ? ' selected' : ''}${captured ? ' done' : ''}`;
     btn.textContent = spot.name;
-    btn.onclick = () => { state.selectedSpot = spot; renderUI(); };
+    btn.onclick = () => {
+      state.selectedSpot = spot;
+      state.guideMode = spot.name;
+      renderUI();
+    };
     chips.appendChild(btn);
   });
 
@@ -673,19 +693,23 @@ function renderUI() {
     dChips.appendChild(btn);
   });
 
-  el('captured-summary').textContent = room?.positions?.length
-    ? `Captured spots: ${room.positions.map((p) => `${p.name} (${p.rt60.toFixed(2)}s)`).join(' · ')}`
-    : 'No spots captured yet in this room.';
+  el('captured-summary').textContent = activeCapturedSpots.length
+    ? `Recorded spots: ${activeCapturedSpots.map((p) => `${p.name} (${p.rt60.toFixed(2)}s)`).join(' · ')}`
+    : 'No spots recorded in this session yet.';
+
+  const saveBar = el('save-capture-bar');
+  if (saveBar) saveBar.classList.toggle('hidden', state.sessionPositions.length === 0);
 
   // STD vs. Placement comparison graph + delta metric cards
+  const compareSpots = activeCapturedSpots.length ? activeCapturedSpots : (room?.positions || []);
   const cmpNote = el('cmp-ref-note');
   if (cmpNote) {
     cmpNote.textContent = state.calibration
-      ? `Baseline STD (${state.calibration.speakerName}) calibrated · Comparing room spots against STD.`
+      ? `Baseline STD (${state.calibration.speakerName}) calibrated · Comparing spots against STD.`
       : 'No STD calibration yet (using flat 0 dB reference) — run Step 1 for hardware baseline.';
   }
   if (state.activeTab === 'capture' && el('capture-compare-canvas')) {
-    drawCaptureComparison(el('capture-compare-canvas'), state.calibration, room?.positions || [], state.compareMode);
+    drawCaptureComparison(el('capture-compare-canvas'), state.calibration, compareSpots, state.compareMode);
   }
   const deltaGrid = el('spot-delta-cards');
   if (deltaGrid) {
@@ -699,7 +723,7 @@ function renderUI() {
       c.innerHTML = `<strong>STD (Calibration)</strong><div class="mono-sm">Near-field speaker ref</div><div class="mono-sm">Bass Ref: ${stdBass.toFixed(1)} dB</div>`;
       deltaGrid.appendChild(c);
     }
-    (room?.positions || []).forEach((p) => {
+    compareSpots.forEach((p) => {
       const dBass = bassAvg(p.spectrumDb) - stdBass;
       const echo1 = p.reflections?.[0] ? `${p.reflections[0].distanceMeters.toFixed(1)}m` : '—';
       const c = document.createElement('div');
@@ -804,10 +828,30 @@ function bindEvents() {
   });
 
   el('refresh-mics-btn').onclick = refreshMicList;
+  el('btn-calibrate').onmouseenter = () => { if (!state.isRecording) state.guideMode = 'STD'; };
   el('btn-calibrate').onclick = () => runSweepCapture(true);
+  el('btn-capture-spot').onmouseenter = () => { if (!state.isRecording) state.guideMode = state.selectedSpot.name; };
   el('btn-capture-spot').onclick = () => runSweepCapture(false);
-  el('btn-new-room-1').onclick = createNewRoom;
-  el('btn-new-room-2').onclick = createNewRoom;
+
+  const createFromRooms = () => {
+    const inp = el('new-room-name-rooms');
+    createNewRoom(inp.value);
+    inp.value = '';
+  };
+  el('btn-new-room-2').onclick = createFromRooms;
+  el('new-room-name-rooms').onkeydown = (e) => { if (e.key === 'Enter') createFromRooms(); };
+
+  const saveSessionRoom = () => {
+    if (!state.sessionPositions.length) return;
+    const inp = el('save-capture-name');
+    const saved = createNewRoom(inp.value, state.sessionPositions);
+    inp.value = '';
+    state.sessionPositions = [];
+    state.status = `Saved "${saved.name}" (${saved.positions.length} spots)`;
+    renderUI();
+  };
+  el('btn-save-capture-room').onclick = saveSessionRoom;
+  el('save-capture-name').onkeydown = (e) => { if (e.key === 'Enter') saveSessionRoom(); };
 
   document.querySelectorAll('[data-preset]').forEach((btn) => { btn.onclick = () => triggerAudition(btn.dataset.preset); });
   el('audio-file-input').onchange = (e) => { if (e.target.files?.[0]) playAudioFile(e.target.files[0]); };
@@ -958,6 +1002,9 @@ function startAnimationLoop() {
     }
 
     if (state.activeTab === 'capture') {
+      if (el('placement-canvas')) {
+        drawPlacementGuide(el('placement-canvas'), state.guideMode, state.isRecording, state.countdownRemaining, t);
+      }
       if (captureHolo) {
         if (capAnalyser && capFreqBins) {
           capAnalyser.getByteFrequencyData(capFreqBins);

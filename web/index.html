@@ -62,9 +62,9 @@
 
         <div class="card">
           <div class="card-head">
-            <h2 class="violet">Step 2 · Multi-Position Room Capture</h2>
-            <button id="btn-new-room-1" class="link-btn">+ New Room</button>
+            <h2 class="violet">Step 2 · Placement Guide &amp; Multi-Position Capture</h2>
           </div>
+          <canvas id="placement-canvas" class="viz-canvas"></canvas>
           <div class="label-sm">Capture Signal</div>
           <div class="chip-row">
             <button id="sig-sweep" class="chip selected">Log Sweep (Best SNR)</button>
@@ -76,6 +76,14 @@
           <div id="delay-chips" class="chip-row"></div>
           <button id="btn-capture-spot" class="btn btn-violet">Capture "Center" Sweep</button>
           <div id="captured-summary" class="muted-xs"></div>
+
+          <div id="save-capture-bar" class="save-bar hidden">
+            <div class="label-sm cyan">Save This Recording as a Custom Room</div>
+            <div class="inline-input-row">
+              <input id="save-capture-name" class="text-input" type="text" placeholder="Room name (e.g. My Living Room)" />
+              <button id="btn-save-capture-room" class="btn-soft">Save Room</button>
+            </div>
+          </div>
         </div>
 
         <div class="card">
@@ -239,9 +247,10 @@
       <!-- TAB 4: ROOMS -->
       <section id="tab-rooms" class="tab-panel">
         <div class="card">
-          <div class="card-head">
-            <h2 class="cyan">Acoustic Spaces &amp; Captures</h2>
-            <button id="btn-new-room-2" class="btn-soft">+ New Room</button>
+          <h2 class="cyan">Acoustic Spaces &amp; Captures</h2>
+          <div class="inline-input-row">
+            <input id="new-room-name-rooms" class="text-input" type="text" placeholder="New room name (e.g. Garage, Studio)" />
+            <button id="btn-new-room-2" class="btn-soft">+ Create Room</button>
           </div>
           <div id="rooms-list" class="rooms-list"></div>
         </div>
