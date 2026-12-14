@@ -10,6 +10,9 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      - path: web
+        buildPhase: resources
+        type: folder
     settings:
       base:
         SWIFT_VERSION: "5.9"
@@ -26,6 +29,8 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSMicrophoneUsageDescription: ReverbRooms uses the iPhone microphone to calibrate your speaker and measure room acoustics.
         NSBluetoothAlwaysUsageDescription: ReverbRooms connects to your Bluetooth speaker to play acoustic test sweeps.
         UISupportedInterfaceOrientations:

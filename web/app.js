@@ -27,7 +27,7 @@ const state = {
   captureMode: 'sweep', // 'sweep' | 'ping'
   compareMode: 'overlay', // 'overlay' | 'delta'
   autoGain: true,
-  rigMode: 'pc', // 'pc' (move BT speaker, fixed PC mic) | 'iphone' (move iPhone, fixed BT speaker)
+  rigMode: window.webkit?.messageHandlers?.shareWav ? 'iphone' : 'pc', // 'pc' | 'iphone'
   anchorPos: { x: 0.20, y: 0.26 },
   guideMode: 'Center', // 'STD' | spot name
   sessionPositions: [],
@@ -765,6 +765,24 @@ async function toggleTakeRecording() {
   }
 }
 
+function exportWavBlob(blob, filename) {
+  const iosShare = window.webkit?.messageHandlers?.shareWav;
+  if (iosShare) {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      iosShare.postMessage({ filename, base64 });
+    };
+    reader.readAsDataURL(blob);
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
 function downloadTakeStem(kind = 'mixed') {
   if (!state.lastTake) return;
   const room = getSelectedRoom();
@@ -772,10 +790,7 @@ function downloadTakeStem(kind = 'mixed') {
   const blob = kind === 'wet'
     ? AcousticDSP.encodeWAV(state.lastTake.wetL, state.lastTake.wetR, state.lastTake.sampleRate)
     : AcousticDSP.encodeWAV(state.lastTake.mixedL, state.lastTake.mixedR, state.lastTake.sampleRate);
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${base}_${kind === 'wet' ? 'WetOnly' : 'Mixed'}.wav`;
-  a.click();
+  exportWavBlob(blob, `${base}_${kind === 'wet' ? 'WetOnly' : 'Mixed'}.wav`);
 }
 
 async function triggerAudition(preset) {
@@ -1089,6 +1104,8 @@ function renderUI() {
   }
   if (el('seat-a')) el('seat-a').classList.toggle('selected', state.activeSeat === 'A');
   if (el('seat-b')) el('seat-b').classList.toggle('selected', state.activeSeat === 'B');
+  if (el('rig-pc')) el('rig-pc').classList.toggle('selected', state.rigMode === 'pc');
+  if (el('rig-iphone')) el('rig-iphone').classList.toggle('selected', state.rigMode === 'iphone');
   if (el('sl-roomtone')) el('sl-roomtone').value = String(state.roomToneMix);
   if (el('val-roomtone')) el('val-roomtone').textContent = `${Math.round(state.roomToneMix * 100)}%`;
   if (el('btn-record-take')) {
@@ -1631,10 +1648,7 @@ function bindEvents() {
       state.decayScale, state.damping, state.stereoWidth, sr
     );
     const blob = AcousticDSP.encodeWAV(stereo.left, stereo.right, sr);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${room.name.replace(/\s+/g, '_')}_IR.wav`;
-    a.click();
+    exportWavBlob(blob, `${room.name.replace(/\s+/g, '_')}_IR.wav`);
   };
 
   floorplan3D = new Floorplan3DStage(el('floorplan-canvas'), (lx, ly, lh) => {

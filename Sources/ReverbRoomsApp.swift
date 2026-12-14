@@ -12,14 +12,9 @@ enum Theme {
 
 @main
 struct ReverbRoomsApp: App {
-    @StateObject private var store = RoomStore()
-    @StateObject private var audio = AudioEngineManager()
-
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(store)
-                .environmentObject(audio)
+            WebStudioHostScreen()
                 .preferredColorScheme(.dark)
         }
     }
