@@ -19,20 +19,25 @@ struct ContentView: View {
 
     @State private var selectedTab: Int = 0
     @State private var selectedSpotName: String = "Center"
-    @State private var spotCoords: (Double, Double) = (0.50, 0.58)
+    @State private var spotCoords: (Double, Double, Double) = (0.50, 0.58, 0.45)
     @State private var newRoomName: String = ""
     @State private var showNewRoomAlert: Bool = false
+    @State private var useTransientSignal: Bool = false
+    @State private var activeSeatB: Bool = false
+    @State private var show3DStandingOverlay: Bool = false
+    @State private var standingFreqHz: Float = 110
 
     // Live Room shaping parameters
     @State private var decayScale: Float = 1.0
     @State private var damping: Float = 0.25
     @State private var stereoWidth: Float = 0.75
 
-    private let presetSpots: [(String, Double, Double)] = [
-        ("Center", 0.50, 0.58),
-        ("Near", 0.50, 0.34),
-        ("Corner", 0.84, 0.82),
-        ("Back Wall", 0.50, 0.88)
+    private let presetSpots: [(String, Double, Double, Double)] = [
+        ("Center", 0.50, 0.58, 0.45),
+        ("Near", 0.50, 0.34, 0.42),
+        ("Corner", 0.84, 0.82, 0.42),
+        ("High / Ceiling", 0.50, 0.50, 0.85),
+        ("Back Wall", 0.50, 0.88, 0.45)
     ]
 
     var body: some View {
@@ -155,13 +160,39 @@ struct ContentView: View {
                         }
 
                         if let room = store.selectedRoom {
+                            Picker("Space Type", selection: Binding(
+                                get: { room.spaceType },
+                                set: { store.setSpaceType($0, for: room.id) }
+                            )) {
+                                ForEach(SpaceType.allCases, id: \.self) { sp in
+                                    Text(sp.rawValue).tag(sp)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+
+                            Text(room.spaceType == .outdoor
+                                 ? "Outdoor Guide: Select Clap or Slate, capture 2+ spots (Near & Far Cliff/Wall) with automatic 80Hz wind filtering, then record 5s Room Tone."
+                                 : "Indoor 3D Guide: Calibrate first, capture Center, Corner & High / Ceiling (for Z-axis height & real standing waves), plus optional 5s Room Tone.")
+                                .font(.caption2)
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Theme.cyan.opacity(0.08))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                            Picker("Capture Signal", selection: $useTransientSignal) {
+                                Text("Log Sweep").tag(false)
+                                Text("Clap / Slate").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
                                     ForEach(presetSpots, id: \.0) { spot in
                                         let captured = room.positions.contains { $0.name == spot.0 }
                                         Button {
                                             selectedSpotName = spot.0
-                                            spotCoords = (spot.1, spot.2)
+                                            spotCoords = (spot.1, spot.2, spot.3)
                                         } label: {
                                             HStack(spacing: 4) {
                                                 if captured {
@@ -182,31 +213,51 @@ struct ContentView: View {
                                 }
                             }
 
-                            Button {
-                                audio.runSweepCapture(isCalibration: false, calibrationIR: store.calibration?.irSamples) { ir, analysis, sr in
-                                    let pos = CapturePosition(
-                                        name: selectedSpotName,
-                                        x: spotCoords.0,
-                                        y: spotCoords.1,
-                                        irSamples: ir,
-                                        rt60: analysis.rt60,
-                                        edt: analysis.edt,
-                                        clarityC50: analysis.clarityC50,
-                                        bandRT60: analysis.bandRT60,
-                                        etcEnvelope: analysis.etcEnvelope,
-                                        reflections: analysis.reflections,
-                                        spectrumDb: analysis.spectrumDb
-                                    )
-                                    store.addOrUpdatePosition(pos, to: room.id, sampleRate: sr)
-                                    syncLiveRoom()
+                            HStack(spacing: 10) {
+                                Button {
+                                    let onDone: ([Float], AnalysisResult, Double) -> Void = { ir, analysis, sr in
+                                        let pos = CapturePosition(
+                                            name: selectedSpotName,
+                                            x: spotCoords.0,
+                                            y: spotCoords.1,
+                                            z: spotCoords.2,
+                                            irSamples: ir,
+                                            rt60: analysis.rt60,
+                                            edt: analysis.edt,
+                                            clarityC50: analysis.clarityC50,
+                                            bandRT60: analysis.bandRT60,
+                                            etcEnvelope: analysis.etcEnvelope,
+                                            reflections: analysis.reflections,
+                                            spectrumDb: analysis.spectrumDb
+                                        )
+                                        store.addOrUpdatePosition(pos, to: room.id, sampleRate: sr)
+                                        syncLiveRoom()
+                                    }
+                                    if useTransientSignal {
+                                        audio.runTransientCapture(isOutdoor: room.spaceType == .outdoor, completion: onDone)
+                                    } else {
+                                        audio.runSweepCapture(isCalibration: false, calibrationIR: store.calibration?.irSamples, completion: onDone)
+                                    }
+                                } label: {
+                                    Label(useTransientSignal ? "Arm \"\(selectedSpotName)\" Clap" : "Capture \"\(selectedSpotName)\"", systemImage: "record.circle")
+                                        .frame(maxWidth: .infinity)
                                 }
-                            } label: {
-                                Label("Capture \"\(selectedSpotName)\" Sweep", systemImage: "record.circle")
-                                    .frame(maxWidth: .infinity)
+                                .buttonStyle(.borderedProminent)
+                                .tint(Theme.violet)
+                                .disabled(audio.isRecordingSweep)
+
+                                Button {
+                                    audio.captureRoomTone { samples, _ in
+                                        store.setRoomTone(samples, for: room.id)
+                                        audio.loadRoomTone(samples)
+                                    }
+                                } label: {
+                                    Label(room.roomToneSamples == nil ? "Room Tone" : "Redo Tone", systemImage: "wind")
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(Theme.cyan)
+                                .disabled(audio.isRecordingSweep)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Theme.violet)
-                            .disabled(audio.isRecordingSweep)
 
                             if !room.positions.isEmpty {
                                 Text("Captured spots: \(room.positions.map { "\($0.name) (\(String(format: "%.2fs", $0.rt60)))" }.joined(separator: " · "))")
@@ -288,6 +339,33 @@ struct ContentView: View {
                             FrequencyResonanceView(spectrumDb: pos.spectrumDb, bandRT60: pos.bandRT60)
                         }
                         .cardStyle()
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label("Pure-Model Standing Waves (Measured Spots)", systemImage: "waveform.and.magnifyingglass")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(Theme.amber)
+                                Spacer()
+                                Text("\(Int(standingFreqHz)) Hz")
+                                    .font(.caption.bold().monospacedDigit())
+                                    .foregroundStyle(Theme.amber)
+                            }
+                            Slider(value: $standingFreqHz, in: 40...300, step: 1)
+                                .tint(Theme.amber)
+                            let spots = AcousticDSP.measureSpotPressures(positions: room.positions, freqHz: standingFreqHz, sampleRate: room.sampleRate)
+                            ForEach(spots) { sp in
+                                HStack {
+                                    Text(sp.name).font(.caption.bold()).frame(width: 90, alignment: .leading)
+                                    ProgressView(value: Double(sp.pressure01))
+                                        .tint(sp.pressure01 > 0.6 ? Theme.amber : Theme.cyan)
+                                    Text(String(format: "%+.1f dB", sp.relativeDb))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 56, alignment: .trailing)
+                                }
+                            }
+                        }
+                        .cardStyle()
                     }
                     .padding()
                 } else {
@@ -324,16 +402,65 @@ struct ContentView: View {
             ScrollView {
                 if let room = store.selectedRoom {
                     VStack(spacing: 16) {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label("Walkable Acoustic Space", systemImage: "figure.walk")
+                                Label(room.spaceType == .outdoor ? "3D Outdoor Space" : "3D Volumetric Room (X·Y·Z)", systemImage: "cube.transparent")
                                     .font(.subheadline.bold())
-                                    .foregroundStyle(Theme.mint)
+                                    .foregroundStyle(Theme.cyan)
                                 Spacer()
-                                Text(room.name)
-                                    .font(.caption.bold())
-                                    .foregroundStyle(.secondary)
+                                Toggle("Standing Dots", isOn: $show3DStandingOverlay)
+                                    .labelsHidden()
+                                    .tint(Theme.amber)
                             }
+
+                            let spots3D = AcousticDSP.measureSpotPressures(positions: room.positions, freqHz: standingFreqHz, sampleRate: room.sampleRate)
+                            AcousticSpace3DView(
+                                spaceType: room.spaceType,
+                                speakerX: room.speakerX,
+                                speakerY: room.speakerY,
+                                seatBX: room.seatBX,
+                                seatBY: room.seatBY,
+                                listenerX: room.listenerX,
+                                listenerY: room.listenerY,
+                                listenerZ: room.listenerZ,
+                                positions: room.positions,
+                                spotPressures: spots3D,
+                                showStanding: show3DStandingOverlay,
+                                isPlaying: audio.isLiveMonitoring
+                            )
+                            .frame(height: 230)
+
+                            Text("Drag 3D view to orbit · Cyan = Speaker, Mint = You, Amber = Seat B")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+
+                            HStack(spacing: 8) {
+                                Button(activeSeatB ? "Seat A" : "Seat A ✓") {
+                                    activeSeatB = false
+                                    store.setActiveSeat(false, for: room.id)
+                                    syncLiveRoom()
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(activeSeatB ? .gray : Theme.cyan)
+
+                                Button(activeSeatB ? "Seat B ✓" : "Seat B") {
+                                    activeSeatB = true
+                                    store.setActiveSeat(true, for: room.id)
+                                    syncLiveRoom()
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(activeSeatB ? Theme.amber : .gray)
+
+                                Spacer()
+
+                                Button("⇄ Swap") {
+                                    store.swapSpeakerAndListener(for: room.id)
+                                    syncLiveRoom()
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(Theme.mint)
+                            }
+                            .font(.caption.bold())
 
                             WalkableFloorplanView(
                                 speakerX: room.speakerX,
@@ -346,7 +473,22 @@ struct ContentView: View {
                                 store.updateListener(x: nx, y: ny, for: room.id)
                                 syncLiveRoom()
                             }
-                            .frame(height: 220)
+                            .frame(height: 185)
+
+                            HStack {
+                                Text("Height (Z)")
+                                    .font(.caption.bold())
+                                    .frame(width: 80, alignment: .leading)
+                                Slider(value: Binding(
+                                    get: { room.listenerZ },
+                                    set: { store.updateListenerZ($0, for: room.id) }
+                                ), in: 0.1...0.9)
+                                .tint(Theme.mint)
+                                Text("\(Int(room.listenerZ * 100))%")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 40, alignment: .trailing)
+                            }
                         }
                         .cardStyle()
 
@@ -407,6 +549,31 @@ struct ContentView: View {
                             sliderRow("Decay Scale", value: $decayScale, range: 0.35...1.35)
                             sliderRow("Wall Damping", value: $damping, range: 0...0.95)
                             sliderRow("Stereo Width", value: $stereoWidth, range: 0...1)
+                            sliderRow("Room Tone", value: $audio.roomToneMix, range: 0...1)
+
+                            Button {
+                                if audio.isRecordingTake {
+                                    audio.stopTakeRecording()
+                                } else {
+                                    audio.startTakeRecording()
+                                }
+                            } label: {
+                                Label(audio.isRecordingTake ? "Stop Recording Live Take" : "Record Live Take (.WAV)", systemImage: audio.isRecordingTake ? "stop.circle.fill" : "record.circle")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(audio.isRecordingTake ? .red : Theme.amber)
+
+                            if let takeData = audio.recordedTakeWAV {
+                                let safeName = room.name.replacingOccurrences(of: " ", with: "_")
+                                let takeItem = WAVExportFile(filename: "\(safeName)_Take_Mixed.wav", data: takeData)
+                                ShareLink(item: takeItem, preview: SharePreview("\(room.name) Live Take")) {
+                                    Label("Export Recorded Take (.WAV)", systemImage: "waveform.badge.plus")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(Theme.mint)
+                            }
 
                             let wavItem = makeWAVExport(for: room)
                             ShareLink(item: wavItem, preview: SharePreview("\(room.name) Impulse Response")) {
@@ -496,6 +663,7 @@ struct ContentView: View {
     private func syncLiveRoom() {
         guard let room = store.selectedRoom else { return }
         audio.updateRoomIR(room: room, decayScale: decayScale, damping: damping, stereoWidth: stereoWidth)
+        audio.loadRoomTone(room.roomToneSamples)
     }
 
     private func makeWAVExport(for room: RoomProfile) -> WAVExportFile {

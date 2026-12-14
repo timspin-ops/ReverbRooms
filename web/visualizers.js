@@ -964,7 +964,7 @@ export function drawArchitecturalSplash(canvas, t = 0) {
   ctx.restore();
 }
 
-export function drawStandingWaveMap(canvas, freqHz = 110, dims = { l: 4.8, w: 3.6, h: 2.6 }, t = 0, modelStrength = 0.75) {
+export function drawStandingWaveMap(canvas, freqHz = 110, dims = { l: 4.8, w: 3.6, h: 2.6 }, t = 0, modelStrength = 0.75, measuredSpots = []) {
   const { ctx, w, h } = setupCanvas(canvas);
   const padX = 14, padT = 24, padB = 24;
   const maxW = w - padX * 2, maxH = h - padT - padB;
@@ -979,49 +979,72 @@ export function drawStandingWaveMap(canvas, freqHz = 110, dims = { l: 4.8, w: 3.
   }
   const rx = (w - rw) * 0.5, ry = padT + (maxH - rh) * 0.5;
 
-  const nx = Math.max(1, Math.min(6, Math.round((2 * roomL * freqHz) / 343)));
-  const ny = Math.max(1, Math.min(5, Math.round((2 * roomW * freqHz) / 343)));
   const cols = 38, rows = 24;
   const cw = rw / cols, ch = rh / rows;
   const strength = Math.max(0.05, Math.min(1.0, modelStrength));
-  const pulse = (0.25 + 0.75 * strength) * (0.78 + 0.22 * Math.sin(t * 3.2));
+  const pulse = (0.3 + 0.7 * strength) * (0.82 + 0.18 * Math.sin(t * 3.2));
+  const spots = Array.isArray(measuredSpots) ? measuredSpots : [];
 
-  for (let r = 0; r < rows; r++) {
-    const yn = (r + 0.5) / rows;
-    const cy = Math.cos(ny * Math.PI * yn);
-    for (let c = 0; c < cols; c++) {
-      const xn = (c + 0.5) / cols;
-      const cx = Math.cos(nx * Math.PI * xn);
-      const pressure = Math.abs(cx * cy) * pulse;
-      const rr = Math.round(14 + pressure * 236);
-      const gg = Math.round(18 + pressure * (pressure > 0.6 ? 125 : 195));
-      const bb = Math.round(48 + (1 - pressure) * 110 + pressure * 65);
-      ctx.fillStyle = `rgb(${rr}, ${gg}, ${bb})`;
-      ctx.fillRect(rx + c * cw, ry + r * ch, cw + 0.8, ch + 0.8);
+  if (spots.length >= 2) {
+    for (let r = 0; r < rows; r++) {
+      const yn = (r + 0.5) / rows;
+      for (let c = 0; c < cols; c++) {
+        const xn = (c + 0.5) / cols;
+        let num = 0, den = 0;
+        for (let i = 0; i < spots.length; i++) {
+          const sp = spots[i];
+          const dx = xn - (sp.x ?? 0.5);
+          const dy = yn - (sp.y ?? 0.5);
+          const wgt = 1.0 / (0.015 + dx * dx + dy * dy);
+          num += (sp.pressure01 ?? 0.35) * wgt;
+          den += wgt;
+        }
+        const pressure = Math.min(1, (den > 0 ? num / den : 0.25) * pulse);
+        const rr = Math.round(14 + pressure * 236);
+        const gg = Math.round(18 + pressure * (pressure > 0.6 ? 125 : 195));
+        const bb = Math.round(48 + (1 - pressure) * 110 + pressure * 65);
+        ctx.fillStyle = `rgb(${rr}, ${gg}, ${bb})`;
+        ctx.fillRect(rx + c * cw, ry + r * ch, cw + 0.8, ch + 0.8);
+      }
     }
+  } else {
+    ctx.fillStyle = 'rgba(14, 18, 36, 0.9)';
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.fillStyle = THEME.amber;
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Capture 2+ spots at different positions to map measured standing waves', rx + rw * 0.5, ry + rh * 0.5);
   }
 
   ctx.strokeStyle = 'rgba(38,224,245,0.45)';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(rx, ry, rw, rh);
 
+  // Plot actual measured spot nodes
   ctx.font = '700 9px ui-monospace, monospace';
-  ctx.fillStyle = 'rgba(10,13,23,0.82)';
-  ctx.fillRect(rx + 6, ry + 6, 78, 15);
-  ctx.fillRect(rx + rw - 84, ry + 6, 78, 15);
-  ctx.fillStyle = THEME.amber;
-  ctx.textAlign = 'left';
-  ctx.fillText('TRAP ZONE', rx + 11, ry + 16);
-  ctx.textAlign = 'right';
-  ctx.fillText('TRAP ZONE', rx + rw - 11, ry + 16);
+  spots.forEach((sp) => {
+    const px = rx + Math.max(0.06, Math.min(0.94, sp.x ?? 0.5)) * rw;
+    const py = ry + Math.max(0.08, Math.min(0.92, sp.y ?? 0.5)) * rh;
+    ctx.beginPath();
+    ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fillStyle = (sp.pressure01 ?? 0) > 0.6 ? THEME.amber : THEME.cyan;
+    ctx.fill();
+    ctx.strokeStyle = '#070911';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    const dStr = sp.relativeDb >= 0 ? `+${sp.relativeDb}` : `${sp.relativeDb}`;
+    ctx.fillText(`${sp.name} ${dStr}dB`, px, py - 8);
+  });
 
   const lambda = (343 / Math.max(20, freqHz)).toFixed(2);
   ctx.fillStyle = THEME.cyan;
   ctx.textAlign = 'left';
-  ctx.fillText(`Model ${Math.round(freqHz)}Hz · ${roomL.toFixed(1)}×${roomW.toFixed(1)}m · λ=${lambda}m · Strength ${Math.round(strength * 100)}%`, 14, 15);
+  ctx.fillText(`Measured IR @ ${Math.round(freqHz)}Hz · λ=${lambda}m · ${spots.length} spots · Strength ${Math.round(strength * 100)}%`, 14, 15);
   ctx.fillStyle = 'rgba(238,243,255,0.78)';
   ctx.textAlign = 'center';
-  ctx.fillText('Bright Amber = High-Pressure Boom · Dark Indigo = Null Valley (Place traps/furniture on Amber)', w * 0.5, h - 6);
+  ctx.fillText('Interpolated purely from your captured spot IRs (Amber = measured bass buildup, Indigo = quiet null)', w * 0.5, h - 6);
 }
 
 export function drawLiveAbsorptionHistory(canvas, historyDb = []) {

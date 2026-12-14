@@ -63,6 +63,94 @@ final class AtomicBoolFlag: @unchecked Sendable {
     }
 }
 
+final class AtomicFloatValue: @unchecked Sendable {
+    private var lock = os_unfair_lock_s()
+    private var value: Float
+
+    init(_ initial: Float = 0) { self.value = initial }
+
+    func get() -> Float {
+        os_unfair_lock_lock(&lock)
+        let v = value
+        os_unfair_lock_unlock(&lock)
+        return v
+    }
+
+    func set(_ newValue: Float) {
+        os_unfair_lock_lock(&lock)
+        value = newValue
+        os_unfair_lock_unlock(&lock)
+    }
+}
+
+final class RoomToneBuffer: @unchecked Sendable {
+    private var lock = os_unfair_lock_s()
+    private var samples: [Float] = []
+    private var readIdx = 0
+
+    func load(_ newSamples: [Float]?) {
+        os_unfair_lock_lock(&lock)
+        samples = newSamples ?? []
+        readIdx = 0
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func mix(outLeft: UnsafeMutablePointer<Float>, outRight: UnsafeMutablePointer<Float>, count: Int, gain: Float) {
+        guard gain > 0.002 else { return }
+        os_unfair_lock_lock(&lock)
+        let n = samples.count
+        guard n > 0 else {
+            os_unfair_lock_unlock(&lock)
+            return
+        }
+        for i in 0..<count {
+            let s = samples[readIdx] * gain
+            outLeft[i] += s
+            outRight[i] += s
+            readIdx = (readIdx + 1) % n
+        }
+        os_unfair_lock_unlock(&lock)
+    }
+}
+
+final class StereoTakeAccumulator: @unchecked Sendable {
+    private var lock = os_unfair_lock_s()
+    private var active = false
+    private var left: [Float] = []
+    private var right: [Float] = []
+
+    func start() {
+        os_unfair_lock_lock(&lock)
+        left.removeAll(keepingCapacity: true)
+        right.removeAll(keepingCapacity: true)
+        active = true
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func stop() -> (left: [Float], right: [Float]) {
+        os_unfair_lock_lock(&lock)
+        active = false
+        let out = (left, right)
+        left.removeAll(keepingCapacity: false)
+        right.removeAll(keepingCapacity: false)
+        os_unfair_lock_unlock(&lock)
+        return out
+    }
+
+    func append(left lPtr: UnsafePointer<Float>, right rPtr: UnsafePointer<Float>, count: Int) {
+        os_unfair_lock_lock(&lock)
+        guard active else {
+            os_unfair_lock_unlock(&lock)
+            return
+        }
+        for i in 0..<count {
+            left.append(lPtr[i])
+            right.append(rPtr[i])
+        }
+        os_unfair_lock_unlock(&lock)
+    }
+}
+
 final class SampleAccumulator: @unchecked Sendable {
     private var lock = os_unfair_lock_s()
     private var samples: [Float]
@@ -121,6 +209,11 @@ final class AudioEngineManager: ObservableObject {
     @Published var wetMix: Float = 0.65 {
         didSet { convolver.wetMix = wetMix }
     }
+    @Published var roomToneMix: Float = 0.30 {
+        didSet { roomToneMixAtomic.set(roomToneMix) }
+    }
+    @Published var isRecordingTake: Bool = false
+    @Published var recordedTakeWAV: Data? = nil
 
     private var engine = AVAudioEngine()
     private var playerNode = AVAudioPlayerNode()
@@ -129,6 +222,9 @@ final class AudioEngineManager: ObservableObject {
     private let auditionGen = AuditionSoundGenerator()
     private let micRingBuffer = LockFreeRingBuffer()
     private let liveMicFlag = AtomicBoolFlag()
+    private let roomToneBuffer = RoomToneBuffer()
+    private let roomToneMixAtomic = AtomicFloatValue(0.30)
+    private let takeAccumulator = StereoTakeAccumulator()
     private let scratchBuffers = AudioScratchBuffers()
     private var activeSampleRate: Double = 48_000
 
@@ -307,6 +403,178 @@ final class AudioEngineManager: ObservableObject {
         }
     }
 
+    func runTransientCapture(
+        isOutdoor: Bool,
+        duration: Double = 5.5,
+        completion: @escaping (_ ir: [Float], _ analysis: AnalysisResult, _ sampleRate: Double) -> Void
+    ) {
+        guard !isRecordingSweep else { return }
+
+        Task {
+            let granted = await requestMicPermission()
+            guard granted else {
+                statusMessage = "Microphone permission required."
+                return
+            }
+
+            stopLiveMonitoring()
+            configureSession()
+
+            isRecordingSweep = true
+            captureProgress = 0
+            statusMessage = isOutdoor ? "Clap slate or pop balloon now (wind filter active)..." : "Clap sharp transient now..."
+
+            let captureEngine = AVAudioEngine()
+            let input = captureEngine.inputNode
+            let inputFormat = input.outputFormat(forBus: 0)
+            let sampleRate = inputFormat.sampleRate > 0 ? inputFormat.sampleRate : 48_000
+            activeSampleRate = sampleRate
+
+            let accumulator = SampleAccumulator(capacity: Int(duration * sampleRate))
+            input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
+                guard let ch = buffer.floatChannelData?[0] else { return }
+                let count = Int(buffer.frameLength)
+                var chunk = [Float](repeating: 0, count: count)
+                for i in 0..<count { chunk[i] = ch[i] }
+                accumulator.append(chunk)
+                let visual = Self.extractLiveVisuals(from: chunk)
+                Task { @MainActor [weak self] in
+                    self?.inputLevel = visual.rms
+                    self?.liveWaveform = visual.wave
+                    self?.liveSpectrum = visual.bars
+                }
+            }
+
+            do {
+                try captureEngine.start()
+            } catch {
+                input.removeTap(onBus: 0)
+                isRecordingSweep = false
+                statusMessage = "Transient capture failed: \(error.localizedDescription)"
+                return
+            }
+
+            let startTime = Date()
+            while Date().timeIntervalSince(startTime) < duration {
+                let elapsed = Date().timeIntervalSince(startTime)
+                captureProgress = min(1.0, elapsed / duration)
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+
+            input.removeTap(onBus: 0)
+            captureEngine.stop()
+            let captured = accumulator.drain()
+
+            statusMessage = "Slicing transient & noise-floor gate..."
+            let result = await Task.detached(priority: .userInitiated) { () -> ([Float], AnalysisResult) in
+                let ir = AcousticDSP.extractTransientIR(recorded: captured, sampleRate: sampleRate, isOutdoor: isOutdoor)
+                let analysis = AcousticDSP.analyze(ir: ir, sampleRate: sampleRate)
+                return (ir, analysis)
+            }.value
+
+            isRecordingSweep = false
+            captureProgress = 1.0
+            inputLevel = 0
+            statusMessage = String(format: "Transient captured (RT60 %.2fs)", result.1.rt60)
+            completion(result.0, result.1, sampleRate)
+        }
+    }
+
+    func captureRoomTone(
+        duration: Double = 5.0,
+        completion: @escaping (_ samples: [Float], _ sampleRate: Double) -> Void
+    ) {
+        guard !isRecordingSweep else { return }
+
+        Task {
+            let granted = await requestMicPermission()
+            guard granted else {
+                statusMessage = "Microphone permission required."
+                return
+            }
+
+            stopLiveMonitoring()
+            configureSession()
+
+            isRecordingSweep = true
+            captureProgress = 0
+            statusMessage = "Recording 5s ambient Room Tone..."
+
+            let captureEngine = AVAudioEngine()
+            let input = captureEngine.inputNode
+            let inputFormat = input.outputFormat(forBus: 0)
+            let sampleRate = inputFormat.sampleRate > 0 ? inputFormat.sampleRate : 48_000
+            activeSampleRate = sampleRate
+
+            let accumulator = SampleAccumulator(capacity: Int(duration * sampleRate))
+            input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
+                guard let ch = buffer.floatChannelData?[0] else { return }
+                let count = Int(buffer.frameLength)
+                var chunk = [Float](repeating: 0, count: count)
+                for i in 0..<count { chunk[i] = ch[i] }
+                accumulator.append(chunk)
+                let visual = Self.extractLiveVisuals(from: chunk)
+                Task { @MainActor [weak self] in
+                    self?.inputLevel = visual.rms
+                    self?.liveWaveform = visual.wave
+                    self?.liveSpectrum = visual.bars
+                }
+            }
+
+            do {
+                try captureEngine.start()
+            } catch {
+                input.removeTap(onBus: 0)
+                isRecordingSweep = false
+                statusMessage = "Room Tone capture failed: \(error.localizedDescription)"
+                return
+            }
+
+            let startTime = Date()
+            while Date().timeIntervalSince(startTime) < duration {
+                let elapsed = Date().timeIntervalSince(startTime)
+                captureProgress = min(1.0, elapsed / duration)
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+
+            input.removeTap(onBus: 0)
+            captureEngine.stop()
+            let captured = accumulator.drain()
+
+            isRecordingSweep = false
+            captureProgress = 1.0
+            inputLevel = 0
+            statusMessage = "Room Tone saved (\(String(format: "%.1fs", Double(captured.count) / sampleRate)))"
+            completion(captured, sampleRate)
+        }
+    }
+
+    func loadRoomTone(_ samples: [Float]?) {
+        roomToneBuffer.load(samples)
+    }
+
+    func startTakeRecording() {
+        if !isLiveMonitoring {
+            startLiveMonitoring()
+        }
+        takeAccumulator.start()
+        recordedTakeWAV = nil
+        isRecordingTake = true
+        statusMessage = "Recording live stereo take..."
+    }
+
+    func stopTakeRecording() {
+        let take = takeAccumulator.stop()
+        isRecordingTake = false
+        guard !take.left.isEmpty else {
+            statusMessage = "Take stopped (no audio)."
+            return
+        }
+        recordedTakeWAV = AcousticDSP.encodeWAV(left: take.left, right: take.right, sampleRate: activeSampleRate)
+        let dur = Double(take.left.count) / max(1, activeSampleRate)
+        statusMessage = String(format: "Take ready (%.1fs stereo WAV)", dur)
+    }
+
     // MARK: - Live Convolution Room Engine
 
     func updateRoomIR(
@@ -349,6 +617,9 @@ final class AudioEngineManager: ObservableObject {
         let audGen = self.auditionGen
         let ring = self.micRingBuffer
         let micFlag = self.liveMicFlag
+        let rtBuf = self.roomToneBuffer
+        let rtMix = self.roomToneMixAtomic
+        let takeAcc = self.takeAccumulator
         let scratch = self.scratchBuffers
 
         let src = AVAudioSourceNode(format: stereoFormat) { _, _, frameCount, audioBufferList -> OSStatus in
@@ -369,6 +640,8 @@ final class AudioEngineManager: ObservableObject {
                 for i in 0..<n { monoInPtr[i] += micChunkPtr[i] * 0.85 }
             }
             conv.process(input: monoInPtr, outLeft: outL, outRight: outR, frameCount: n)
+            rtBuf.mix(outLeft: outL, outRight: outR, count: n, gain: rtMix.get() * 0.25)
+            takeAcc.append(left: outL, right: outR, count: n)
             return noErr
         }
 

@@ -5,6 +5,7 @@ export const ROOM_PRESETS = [
     predelayMs: 4, density: 0.9, erGain: 0.32,
     tapsMs: [4.5, 8.2, 13.0, 19.5, 27.0],
     dims: { l: 3.6, w: 3.0, h: 2.5 },
+    spaceType: 'indoor',
     seed: 101
   },
   {
@@ -13,6 +14,7 @@ export const ROOM_PRESETS = [
     predelayMs: 7, density: 0.8, erGain: 0.44,
     tapsMs: [7.5, 12.8, 19.0, 28.5, 39.0, 52.0],
     dims: { l: 5.2, w: 4.2, h: 2.7 },
+    spaceType: 'indoor',
     seed: 151
   },
   {
@@ -21,6 +23,7 @@ export const ROOM_PRESETS = [
     predelayMs: 3, density: 0.95, erGain: 0.62,
     tapsMs: [3.2, 6.1, 9.4, 12.8, 16.5, 21.0, 26.5],
     dims: { l: 2.6, w: 2.1, h: 2.5 },
+    spaceType: 'indoor',
     seed: 211
   },
   {
@@ -29,6 +32,7 @@ export const ROOM_PRESETS = [
     predelayMs: 12, density: 0.88, erGain: 0.46,
     tapsMs: [12.0, 18.5, 26.0, 35.0, 47.0, 61.0],
     dims: { l: 11.0, w: 8.0, h: 3.6 },
+    spaceType: 'indoor',
     seed: 263
   },
   {
@@ -37,6 +41,7 @@ export const ROOM_PRESETS = [
     predelayMs: 9, density: 0.78, erGain: 0.58,
     tapsMs: [8.0, 15.5, 23.0, 31.0, 42.0, 55.0, 72.0],
     dims: { l: 4.5, w: 3.2, h: 11.0 },
+    spaceType: 'indoor',
     seed: 307
   },
   {
@@ -45,6 +50,7 @@ export const ROOM_PRESETS = [
     predelayMs: 24, density: 0.94, erGain: 0.42,
     tapsMs: [22.0, 34.0, 48.0, 64.0, 82.0, 104.0],
     dims: { l: 26.0, w: 17.0, h: 14.0 },
+    spaceType: 'indoor',
     seed: 409
   },
   {
@@ -53,6 +59,7 @@ export const ROOM_PRESETS = [
     predelayMs: 42, density: 0.98, erGain: 0.45,
     tapsMs: [38.0, 56.0, 78.0, 102.0, 134.0, 168.0],
     dims: { l: 36.0, w: 18.0, h: 24.0 },
+    spaceType: 'indoor',
     seed: 521
   },
   {
@@ -67,6 +74,7 @@ export const ROOM_PRESETS = [
       { f: 438, amp: 0.008, rt: 1.7 }
     ],
     dims: { l: 10.45, w: 5.20, h: 5.80 },
+    spaceType: 'indoor',
     seed: 777
   },
   {
@@ -75,6 +83,7 @@ export const ROOM_PRESETS = [
     predelayMs: 85, density: 0.55, erGain: 0.65,
     tapsMs: [88.0, 154.0, 235.0, 340.0, 465.0],
     dims: { l: 42.0, w: 28.0, h: 30.0 },
+    spaceType: 'outdoor',
     seed: 641
   }
 ];
@@ -901,10 +910,143 @@ export const AcousticDSP = (() => {
     }).sort((a, b) => a.freq - b.freq);
   }
 
+  function goertzelMagDb(samples, freqHz, sampleRate) {
+    const n = Math.min(samples.length, Math.floor(sampleRate * 1.2));
+    if (n < 64) return -60;
+    const omega = (2 * Math.PI * freqHz) / sampleRate;
+    const coeff = 2 * Math.cos(omega);
+    let q0 = 0, q1 = 0, q2 = 0;
+    for (let i = 0; i < n; i++) {
+      q0 = coeff * q1 - q2 + samples[i];
+      q2 = q1;
+      q1 = q0;
+    }
+    const power = Math.max(1e-12, q1 * q1 + q2 * q2 - q1 * q2 * coeff);
+    const mag = Math.sqrt(power) / (n * 0.5);
+    return 20 * Math.log10(Math.max(1e-6, mag));
+  }
+
+  function measureSpotPressuresAtFreq(positions = [], freqHz = 110, sampleRate = 48000) {
+    if (!positions.length) return [];
+    const targetF = Math.max(30, Math.min(2000, freqHz));
+    const midRefs = [450, 720, 1150, 1750];
+    const measured = positions.map((p) => {
+      const ir = p.irLeft || p.irSamples;
+      let db = -36;
+      let refDb = -36;
+      if (ir && ir.length >= 256) {
+        db = goertzelMagDb(ir, targetF, sampleRate);
+        refDb = midRefs.reduce((acc, mf) => acc + goertzelMagDb(ir, mf, sampleRate), 0) / midRefs.length;
+      } else if (p.spectrumDb && p.spectrumDb.length >= 32) {
+        const logIdx = Math.max(0, Math.min(p.spectrumDb.length - 1, Math.round((Math.log2(targetF / 40) / Math.log2(16000 / 40)) * (p.spectrumDb.length - 1))));
+        db = p.spectrumDb[logIdx];
+        refDb = p.spectrumDb.slice(18, 36).reduce((a, b) => a + b, 0) / 18;
+      }
+      const relativeDb = db - refDb;
+      return {
+        name: p.name,
+        x: p.x ?? 0.5,
+        y: p.y ?? 0.5,
+        z: p.z ?? 0.45,
+        db: Number(db.toFixed(1)),
+        relativeDb: Number(relativeDb.toFixed(1))
+      };
+    });
+
+    const relVals = measured.map((m) => m.relativeDb);
+    const minR = Math.min(...relVals);
+    const maxR = Math.max(...relVals);
+    const span = Math.max(3.0, maxR - minR);
+    return measured.map((m) => {
+      const normRel = (m.relativeDb - minR) / span;
+      const absBoost = Math.max(0, Math.min(1, (m.relativeDb + 8) / 16));
+      const pressure01 = Math.max(0.08, Math.min(1.0, normRel * 0.6 + absBoost * 0.4));
+      return { ...m, pressure01: Number(pressure01.toFixed(3)) };
+    });
+  }
+
+  function extractTransientIR(recorded, sampleRate = 48000, isOutdoor = true) {
+    const n = recorded.length;
+    if (n < 512) return new Float32Array(Math.floor(sampleRate * 0.5));
+    const sig = new Float32Array(n);
+    if (isOutdoor) {
+      // Single-pole 80 Hz high-pass wind filter
+      const rc = 1.0 / (2 * Math.PI * 80.0);
+      const dt = 1.0 / sampleRate;
+      const alpha = rc / (rc + dt);
+      let prevX = recorded[0], prevY = 0;
+      for (let i = 0; i < n; i++) {
+        prevY = alpha * (prevY + recorded[i] - prevX);
+        prevX = recorded[i];
+        sig[i] = prevY;
+      }
+    } else {
+      sig.set(recorded);
+    }
+
+    // Measure initial ambient floor (50ms..350ms)
+    const aStart = Math.min(n - 1, Math.floor(sampleRate * 0.05));
+    const aEnd = Math.min(n, Math.floor(sampleRate * 0.35));
+    let sumSq = 0;
+    for (let i = aStart; i < aEnd; i++) sumSq += sig[i] * sig[i];
+    const ambientRms = Math.sqrt(sumSq / Math.max(1, aEnd - aStart));
+    const thresh = Math.max(0.08, ambientRms * 6.0);
+
+    // Find first sharp transient onset and refine local peak within 15ms
+    let onsetIdx = -1;
+    let peakVal = 0;
+    for (let i = aStart; i < n; i++) {
+      const a = Math.abs(sig[i]);
+      if (onsetIdx < 0 && a >= thresh) onsetIdx = i;
+      if (onsetIdx >= 0 && i < onsetIdx + Math.floor(sampleRate * 0.015)) {
+        if (a > peakVal) { peakVal = a; }
+      }
+      if (onsetIdx >= 0 && i >= onsetIdx + Math.floor(sampleRate * 0.015)) break;
+    }
+    if (onsetIdx < 0) {
+      let maxIdx = 0;
+      for (let i = 0; i < n; i++) if (Math.abs(sig[i]) > Math.abs(sig[maxIdx])) maxIdx = i;
+      onsetIdx = maxIdx;
+      peakVal = Math.abs(sig[maxIdx]) || 1e-4;
+    }
+
+    const pre = Math.floor(sampleRate * 0.002);
+    const startIdx = Math.max(0, onsetIdx - pre);
+    const maxLen = Math.min(Math.floor(sampleRate * 3.5), n - startIdx);
+    const ir = new Float32Array(Math.max(512, maxLen));
+    const gain = peakVal > 1e-4 ? 0.92 / peakVal : 1.0;
+
+    // Noise-floor tail gate using sliding RMS
+    const win = Math.max(64, Math.floor(sampleRate * 0.04));
+    const floorGate = Math.max(1e-4, ambientRms * gain * 1.45);
+    let fadeStart = maxLen;
+    for (let i = Math.floor(sampleRate * 0.12); i + win < maxLen; i += win) {
+      let wSq = 0;
+      for (let k = 0; k < win; k++) {
+        const v = sig[startIdx + i + k] * gain;
+        wSq += v * v;
+      }
+      if (Math.sqrt(wSq / win) <= floorGate) {
+        fadeStart = i;
+        break;
+      }
+    }
+    const fadeLen = Math.floor(sampleRate * 0.18);
+    for (let i = 0; i < maxLen; i++) {
+      let v = sig[startIdx + i] * gain;
+      if (i > fadeStart) {
+        const g = Math.max(0, 1 - (i - fadeStart) / Math.max(1, fadeLen));
+        v *= g * g;
+      }
+      ir[i] = v;
+    }
+    return ir;
+  }
+
   return {
     generateLogSweep, deconvolve, applyCalibration, analyze, classifyTag,
-    generatePingBurst, extractPingIR, resampleBuffer, detectRoomResonances,
-    computeRoomModes,
+    generatePingBurst, extractPingIR, extractTransientIR, resampleBuffer, detectRoomResonances,
+    computeRoomModes, measureSpotPressuresAtFreq,
     interpolateStereoIR, synthesizeStereoRoomIR, synthesizeAudition,
     encodeWAV, extractLiveVisuals, computeIRSpectrogram
   };

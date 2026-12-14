@@ -90,6 +90,26 @@ void main() {
 }
 `;
 
+const LINE_VS = `
+precision highp float;
+attribute vec3 aPos;
+attribute vec4 aCol;
+uniform mat4 uMVP;
+varying vec4 vCol;
+void main() {
+  vCol = aCol;
+  gl_Position = uMVP * vec4(aPos, 1.0);
+}
+`;
+
+const LINE_FS = `
+precision highp float;
+varying vec4 vCol;
+void main() {
+  gl_FragColor = vCol;
+}
+`;
+
 const WAVE_VS = `
 precision highp float;
 attribute vec2 aGrid; // -1..1 in XZ
@@ -102,7 +122,10 @@ uniform float uTime;
 uniform float uPulseAge;
 uniform float uPulseAmp;
 uniform float uRT60;
-uniform float uFloorY;
+uniform float uSliceY;
+uniform float uHalfH;
+uniform float uSourceY;
+uniform float uIsOutdoor;
 uniform float uWallReflect;
 uniform float uDamping;
 uniform float uWaveEnergy; // 0 when silent -> 1 during live audio/reverb tail
@@ -115,6 +138,10 @@ uniform vec4 uAudio; // bass, mid, high, rms
 uniform float uShowStanding;
 uniform float uStandingStrength;
 uniform vec2 uStandingMode;
+uniform vec4 uStandSpot0;
+uniform vec4 uStandSpot1;
+uniform vec4 uStandSpot2;
+uniform vec4 uStandSpot3;
 
 varying vec3 vWorldPos;
 varying vec3 vNorm;
@@ -137,6 +164,16 @@ float sampleEnv(float xNorm) {
   return mix(envAt(i0), envAt(i1), fract(f));
 }
 
+float evalStandIDW(vec2 np) {
+  float num = 0.0;
+  float den = 0.0;
+  if (uStandSpot0.w > 0.5) { float d = length(np - uStandSpot0.xy); float w = 1.0 / (0.015 + d * d); num += uStandSpot0.z * w; den += w; }
+  if (uStandSpot1.w > 0.5) { float d = length(np - uStandSpot1.xy); float w = 1.0 / (0.015 + d * d); num += uStandSpot1.z * w; den += w; }
+  if (uStandSpot2.w > 0.5) { float d = length(np - uStandSpot2.xy); float w = 1.0 / (0.015 + d * d); num += uStandSpot2.z * w; den += w; }
+  if (uStandSpot3.w > 0.5) { float d = length(np - uStandSpot3.xy); float w = 1.0 / (0.015 + d * d); num += uStandSpot3.z * w; den += w; }
+  return den > 0.001 ? num / den : 0.0;
+}
+
 float evalField(vec2 p) {
   vec2 np = (p + uHalfSize) / (2.0 * uHalfSize);
   float env = sampleEnv(np.x);
@@ -149,35 +186,46 @@ float evalField(vec2 p) {
   float f = 0.0;
 
   if (active > 0.005) {
-    vec2 s0 = uSource;
-    vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
-    vec2 s2 = vec2( 2.0 * uHalfSize.x - uSource.x, uSource.y);
-    vec2 s3 = vec2(uSource.x, -2.0 * uHalfSize.y - uSource.y);
-    vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
-    float airAbs = 1.65 - wr * 1.35;
+    vec3 p3 = vec3(p.x, uSliceY, p.y);
+    vec3 s0 = vec3(uSource.x, uSourceY, uSource.y);
+    vec3 sFloor = vec3(uSource.x, -2.0 * uHalfH - uSourceY, uSource.y);
+    float airAbs = uIsOutdoor > 0.5 ? 1.15 : (1.65 - wr * 1.35);
 
-    float l0 = length(p - s0);
-    float l1 = length(p - s1);
-    float l2 = length(p - s2);
-    float l3 = length(p - s3);
-    float l4 = length(p - s4);
+    float l0 = length(p3 - s0);
+    float lFl = length(p3 - sFloor);
+    float flRef = uIsOutdoor > 0.5 ? max(0.28, wr * 0.65) : wr;
 
     f += sin(l0 * k - uTime * spd) * exp(-l0 * airAbs) / (1.0 + l0 * 0.85);
-    f += sin(l1 * k - uTime * spd) * wr * exp(-l1 * airAbs) / (1.0 + l1 * 0.85);
-    f += sin(l2 * k - uTime * spd) * wr * exp(-l2 * airAbs) / (1.0 + l2 * 0.85);
-    f += sin(l3 * k - uTime * spd) * wr * exp(-l3 * airAbs) / (1.0 + l3 * 0.85);
-    f += sin(l4 * k - uTime * spd) * wr * exp(-l4 * airAbs) / (1.0 + l4 * 0.85);
+    f += sin(lFl * k - uTime * spd) * flRef * exp(-lFl * airAbs) / (1.0 + lFl * 0.85);
 
-    float mOrd = max(1.0, floor(uModeParams.y + 0.5));
-    float mode = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y);
-    f += mode * (0.12 + wr * 0.95) * (0.22 + uModeParams.z * 0.45 + uAudio.x * 1.1) * uModeParams.x;
-    f *= (0.18 + env * 1.15) * active * 0.095;
-  } else if (uShowStanding > 0.5) {
-    f = cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y) * (0.008 + 0.032 * clamp(uStandingStrength, 0.0, 1.0)) * sin(uTime * 3.2);
+    if (uIsOutdoor < 0.5) {
+      vec3 sCeil = vec3(uSource.x,  2.0 * uHalfH - uSourceY, uSource.y);
+      vec3 s1 = vec3(-2.0 * uHalfSize.x - uSource.x, uSourceY, uSource.y);
+      vec3 s2 = vec3( 2.0 * uHalfSize.x - uSource.x, uSourceY, uSource.y);
+      vec3 s3 = vec3(uSource.x, uSourceY, -2.0 * uHalfSize.y - uSource.y);
+      vec3 s4 = vec3(uSource.x, uSourceY,  2.0 * uHalfSize.y - uSource.y);
+
+      float lCe = length(p3 - sCeil);
+      float l1 = length(p3 - s1);
+      float l2 = length(p3 - s2);
+      float l3 = length(p3 - s3);
+      float l4 = length(p3 - s4);
+
+      f += sin(lCe * k - uTime * spd) * wr * exp(-lCe * airAbs) / (1.0 + lCe * 0.85);
+      f += sin(l1 * k - uTime * spd) * wr * exp(-l1 * airAbs) / (1.0 + l1 * 0.85);
+      f += sin(l2 * k - uTime * spd) * wr * exp(-l2 * airAbs) / (1.0 + l2 * 0.85);
+      f += sin(l3 * k - uTime * spd) * wr * exp(-l3 * airAbs) / (1.0 + l3 * 0.85);
+      f += sin(l4 * k - uTime * spd) * wr * exp(-l4 * airAbs) / (1.0 + l4 * 0.85);
+
+      float sp = evalStandIDW(np);
+      f += (sp - 0.35) * (0.12 + wr * 0.95) * (0.22 + uModeParams.z * 0.45 + uAudio.x * 1.1) * uModeParams.x;
+    }
+    f *= (0.18 + env * 1.15) * active * 0.088;
+  } else if (uShowStanding > 0.5 && uIsOutdoor < 0.5) {
+    float sp = evalStandIDW(np);
+    f = (sp - 0.35) * (0.018 + 0.055 * clamp(uStandingStrength, 0.0, 1.0)) * sin(uTime * 3.2);
   } else {
-    // Subtle etched room eigenmode contour when silent
-    float mOrd = max(1.0, floor(uModeParams.y + 0.5));
-    f = cos(mOrd * 3.14159 * np.x) * cos(max(1.0, mOrd - 1.0) * 3.14159 * np.y) * 0.004;
+    f = (evalStandIDW(np) - 0.35) * 0.004;
   }
 
   return f;
@@ -190,17 +238,24 @@ float evalShock(vec2 p) {
   float dec = exp(-uPulseAge / max(0.08, uRT60 * 0.45)) * uPulseAmp;
   float wr = clamp(uWallReflect, 0.03, 0.92);
   float w = 0.0;
-  vec2 s0 = uSource;
-  vec2 s1 = vec2(-2.0 * uHalfSize.x - uSource.x, uSource.y);
-  vec2 s2 = vec2( 2.0 * uHalfSize.x - uSource.x, uSource.y);
-  vec2 s3 = vec2(uSource.x, -2.0 * uHalfSize.y - uSource.y);
-  vec2 s4 = vec2(uSource.x,  2.0 * uHalfSize.y - uSource.y);
+  vec3 p3 = vec3(p.x, uSliceY, p.y);
+  vec3 s0 = vec3(uSource.x, uSourceY, uSource.y);
+  vec3 sFloor = vec3(uSource.x, -2.0 * uHalfH - uSourceY, uSource.y);
+  float d0 = (length(p3 - s0) - r) / 0.14; w += exp(-d0 * d0) * 1.25;
+  float dFl = (length(p3 - sFloor) - r) / 0.18; w += exp(-dFl * dFl) * (uIsOutdoor > 0.5 ? max(0.25, wr * 0.65) : wr);
 
-  float d0 = (length(p - s0) - r) / 0.14; w += exp(-d0 * d0) * 1.25;
-  float d1 = (length(p - s1) - r) / 0.18; w += exp(-d1 * d1) * wr;
-  float d2 = (length(p - s2) - r) / 0.18; w += exp(-d2 * d2) * wr;
-  float d3 = (length(p - s3) - r) / 0.18; w += exp(-d3 * d3) * wr;
-  float d4 = (length(p - s4) - r) / 0.18; w += exp(-d4 * d4) * wr;
+  if (uIsOutdoor < 0.5) {
+    vec3 sCeil = vec3(uSource.x,  2.0 * uHalfH - uSourceY, uSource.y);
+    vec3 s1 = vec3(-2.0 * uHalfSize.x - uSource.x, uSourceY, uSource.y);
+    vec3 s2 = vec3( 2.0 * uHalfSize.x - uSource.x, uSourceY, uSource.y);
+    vec3 s3 = vec3(uSource.x, uSourceY, -2.0 * uHalfSize.y - uSource.y);
+    vec3 s4 = vec3(uSource.x, uSourceY,  2.0 * uHalfSize.y - uSource.y);
+    float dCe = (length(p3 - sCeil) - r) / 0.18; w += exp(-dCe * dCe) * wr;
+    float d1 = (length(p3 - s1) - r) / 0.18; w += exp(-d1 * d1) * wr;
+    float d2 = (length(p3 - s2) - r) / 0.18; w += exp(-d2 * d2) * wr;
+    float d3 = (length(p3 - s3) - r) / 0.18; w += exp(-d3 * d3) * wr;
+    float d4 = (length(p3 - s4) - r) / 0.18; w += exp(-d4 * d4) * wr;
+  }
   return w * dec;
 }
 
@@ -215,7 +270,7 @@ void main() {
   float hZ = evalField(p + vec2(0.0, eps)) + evalShock(p + vec2(0.0, eps)) * 0.14;
   vec3 n = normalize(vec3(hC + sC * 0.14 - hX, eps, hC + sC * 0.14 - hZ));
 
-  vec3 world = vec3(p.x, uFloorY + totalH, p.y);
+  vec3 world = vec3(p.x, uSliceY + totalH, p.y);
   vWorldPos = world;
   vNorm = n;
   vXZ = p;
@@ -232,6 +287,7 @@ uniform vec2 uHalfSize;
 uniform vec2 uSource;
 uniform vec2 uListener;
 uniform float uAlpha;
+uniform float uIsOutdoor;
 uniform float uShowResonance;
 uniform float uShowStanding;
 uniform float uStandingStrength;
@@ -241,12 +297,26 @@ uniform vec4 uResSpot0;
 uniform vec4 uResSpot1;
 uniform vec4 uResSpot2;
 uniform vec4 uResSpot3;
+uniform vec4 uStandSpot0;
+uniform vec4 uStandSpot1;
+uniform vec4 uStandSpot2;
+uniform vec4 uStandSpot3;
 
 varying vec3 vWorldPos;
 varying vec3 vNorm;
 varying vec2 vXZ;
 varying float vHeight;
 varying float vShock;
+
+float evalStandFS(vec2 np) {
+  float num = 0.0;
+  float den = 0.0;
+  if (uStandSpot0.w > 0.5) { float d = length(np - uStandSpot0.xy); float w = 1.0 / (0.015 + d * d); num += uStandSpot0.z * w; den += w; }
+  if (uStandSpot1.w > 0.5) { float d = length(np - uStandSpot1.xy); float w = 1.0 / (0.015 + d * d); num += uStandSpot1.z * w; den += w; }
+  if (uStandSpot2.w > 0.5) { float d = length(np - uStandSpot2.xy); float w = 1.0 / (0.015 + d * d); num += uStandSpot2.z * w; den += w; }
+  if (uStandSpot3.w > 0.5) { float d = length(np - uStandSpot3.xy); float w = 1.0 / (0.015 + d * d); num += uStandSpot3.z * w; den += w; }
+  return den > 0.001 ? num / den : 0.0;
+}
 
 void main() {
   vec3 N = normalize(vNorm);
@@ -270,10 +340,16 @@ void main() {
 
   vec2 np = clamp((vXZ + uHalfSize) / (2.0 * uHalfSize), 0.0, 1.0);
   if (uShowStanding > 0.5) {
-    float pStand = abs(cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y));
-    vec3 stCol = mix(vec3(0.08, 0.06, 0.24), vec3(0.98, 0.72, 0.20), smoothstep(0.18, 0.92, pStand));
-    float stAlpha = clamp(0.18 + clamp(uStandingStrength, 0.0, 1.0) * 0.62, 0.15, 0.78);
+    float pStand = evalStandFS(np);
+    vec3 stCol = mix(vec3(0.08, 0.06, 0.24), vec3(0.98, 0.72, 0.20), smoothstep(0.12, 0.92, pStand));
+    float stAlpha = clamp(0.20 + clamp(uStandingStrength, 0.0, 1.0) * 0.62, 0.15, 0.80);
     col = mix(col, stCol, stAlpha);
+    float ring = 0.0;
+    if (uStandSpot0.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot0.xy) - 0.045));
+    if (uStandSpot1.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot1.xy) - 0.045));
+    if (uStandSpot2.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot2.xy) - 0.045));
+    if (uStandSpot3.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot3.xy) - 0.045));
+    col = mix(col, vec3(0.15, 0.92, 0.98), clamp(ring, 0.0, 0.9));
   }
   if (uShowResonance > 0.5) {
     vec2 wallDist = min(np, 1.0 - np);
@@ -307,7 +383,7 @@ void main() {
   // Crisp perimeter border fade
   vec2 edge = abs(vXZ) / uHalfSize;
   float border = smoothstep(0.96, 1.0, max(edge.x, edge.y));
-  col += vec3(0.15, 0.85, 0.96) * border * 0.35;
+  col += vec3(0.15, 0.85, 0.96) * border * (uIsOutdoor > 0.5 ? 0.08 : 0.35);
 
   gl_FragColor = vec4(col, uAlpha);
 }
@@ -372,9 +448,15 @@ export class HoloAcousticEngine {
     this.lastPushMs = 0;
 
     this.roomHalf = [1.65, 1.55];
+    this.halfH = 0.68;
+    this.isOutdoor = false;
     this.sourceXZ = [-1.15, 0.0];
     this.listenerXZ = [0.25, 0.0];
+    this.seatAXZ = [-1.15, 0.0];
+    this.seatBXZ = [0.95, 0.75];
+    this.activeSeat = 'A';
     this.elevationBoost = 0.35;
+    this.sourceYNorm = 0.38;
     this.rt60 = 0.6;
     this.wallReflect = 0.55;
     this.damping = 0.18;
@@ -392,6 +474,12 @@ export class HoloAcousticEngine {
     this.standingStrength = 0.35;
     this.resStrength = 0.35;
     this.resSpots = [
+      [0.5, 0.5, 0, 0],
+      [0.5, 0.5, 0, 0],
+      [0.5, 0.5, 0, 0],
+      [0.5, 0.5, 0, 0]
+    ];
+    this.standSpots = [
       [0.5, 0.5, 0, 0],
       [0.5, 0.5, 0, 0],
       [0.5, 0.5, 0, 0],
@@ -425,6 +513,8 @@ export class HoloAcousticEngine {
     const gl = this.gl;
     this.spectroProg = this.link(SPECTRO_VS, SPECTRO_FS);
     this.waveProg = this.link(WAVE_VS, WAVE_FS);
+    this.lineProg = this.link(LINE_VS, LINE_FS);
+    this.lineBuf = gl.createBuffer();
 
     // Build 96x96 wave interference mesh
     const N = 96;
@@ -593,14 +683,22 @@ export class HoloAcousticEngine {
       ? room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length
       : 0.6;
     this.rt60 = rt;
+    this.isOutdoor = room.spaceType === 'outdoor';
     const dims = room.dims || { l: 4.8, w: 3.6, h: 2.6 };
     const rawRatio = (Number(dims.l) || 4.8) / Math.max(1.0, Number(dims.w) || 3.6);
     const ratio = Math.max(0.45, Math.min(2.2, rawRatio));
     const scale = Math.max(1.05, Math.min(1.75, 1.0 + Math.log10(1 + rt * 1.4) * 0.72));
     this.roomHalf = [1.42 * scale * Math.sqrt(ratio), (1.42 * scale) / Math.sqrt(ratio)];
+    const avgPlan = ((Number(dims.l) || 4.8) + (Number(dims.w) || 3.6)) * 0.5;
+    const hRatio = Math.max(0.35, Math.min(1.25, (Number(dims.h) || 2.6) / Math.max(1.5, avgPlan)));
+    this.halfH = Math.max(0.42, Math.min(1.15, 0.65 * scale * hRatio));
     // Align Source -> Back Wall propagation along +X (matching Spectrogram's t=0 -> tail axis!)
     this.sourceXZ = [(room.speakerY * 2 - 1) * this.roomHalf[0] * 0.85, (room.speakerX * 2 - 1) * this.roomHalf[1] * 0.85];
     this.listenerXZ = [(room.listenerY * 2 - 1) * this.roomHalf[0] * 0.85, (room.listenerX * 2 - 1) * this.roomHalf[1] * 0.85];
+    this.seatAXZ = [...this.sourceXZ];
+    if (room.seatBX !== undefined && room.seatBY !== undefined) {
+      this.seatBXZ = [(room.seatBY * 2 - 1) * this.roomHalf[0] * 0.85, (room.seatBX * 2 - 1) * this.roomHalf[1] * 0.85];
+    }
 
     if (room.positions?.[0]?.etcEnvelope) {
       this.setIREnvelope(room.positions[0].etcEnvelope);
@@ -631,7 +729,7 @@ export class HoloAcousticEngine {
     this.modeParams = [warmthBR ?? 1.0, modeOrder ?? 2.0, envelopment ?? 0.5];
   }
 
-  setOverlayFlags({ showResonances, showStandingWaves, standingMode, standingStrength, resStrength, resSpots }) {
+  setOverlayFlags({ showResonances, showStandingWaves, standingMode, standingStrength, resStrength, resSpots, standSpots }) {
     if (showResonances !== undefined) this.showResonance = !!showResonances;
     if (showStandingWaves !== undefined) this.showStanding = !!showStandingWaves;
     if (standingMode && standingMode.length === 2) {
@@ -644,6 +742,86 @@ export class HoloAcousticEngine {
         this.resSpots[i] = resSpots[i] && resSpots[i].length === 4 ? resSpots[i] : [0.5, 0.5, 0, 0];
       }
     }
+    if (Array.isArray(standSpots)) {
+      for (let i = 0; i < 4; i++) {
+        this.standSpots[i] = standSpots[i] && standSpots[i].length === 4 ? standSpots[i] : [0.5, 0.5, 0, 0];
+      }
+    }
+  }
+
+  setSceneActors({ seatA, seatB, activeSeat, listenerHeight, isOutdoor }) {
+    if (isOutdoor !== undefined) this.isOutdoor = !!isOutdoor;
+    if (activeSeat) this.activeSeat = activeSeat;
+    if (listenerHeight !== undefined) this.setListenerHeight(listenerHeight);
+    if (seatA) {
+      this.seatAXZ = [(seatA.y * 2 - 1) * this.roomHalf[0] * 0.85, (seatA.x * 2 - 1) * this.roomHalf[1] * 0.85];
+    }
+    if (seatB) {
+      this.seatBXZ = [(seatB.y * 2 - 1) * this.roomHalf[0] * 0.85, (seatB.x * 2 - 1) * this.roomHalf[1] * 0.85];
+    }
+  }
+
+  buildRoomGeometryLines(srcY, lstY) {
+    const verts = [];
+    const pushSeg = (ax, ay, az, bx, by, bz, r, g, b, a) => {
+      verts.push(ax, ay, az, r, g, b, a, bx, by, bz, r, g, b, a);
+    };
+    const hx = this.roomHalf[0], hz = this.roomHalf[1], hh = this.halfH;
+    const floorY = -hh * 0.45;
+    const ceilY = floorY + hh * 1.65;
+
+    if (this.isOutdoor) {
+      const maxR = Math.max(hx, hz) * 1.15;
+      [0.35, 0.68, 1.0].forEach((f, idx) => {
+        const rr = maxR * f;
+        const al = 0.45 - idx * 0.1;
+        for (let i = 0; i < 40; i++) {
+          const a0 = (i / 40) * Math.PI * 2;
+          const a1 = ((i + 1) / 40) * Math.PI * 2;
+          pushSeg(Math.cos(a0) * rr, floorY, Math.sin(a0) * rr, Math.cos(a1) * rr, floorY, Math.sin(a1) * rr, 0.15, 0.88, 0.96, al);
+        }
+      });
+      for (let i = 0; i < 16; i++) {
+        const a0 = -0.65 + (i / 16) * 1.3;
+        const a1 = -0.65 + ((i + 1) / 16) * 1.3;
+        pushSeg(Math.cos(a0) * maxR, floorY, Math.sin(a0) * maxR, Math.cos(a1) * maxR, floorY, Math.sin(a1) * maxR, 0.98, 0.68, 0.22, 0.65);
+        pushSeg(Math.cos(a0) * maxR, ceilY * 0.6, Math.sin(a0) * maxR, Math.cos(a1) * maxR, ceilY * 0.6, Math.sin(a1) * maxR, 0.98, 0.68, 0.22, 0.35);
+      }
+      pushSeg(this.sourceXZ[0], srcY, this.sourceXZ[1], this.listenerXZ[0], lstY, this.listenerXZ[1], 0.22, 0.96, 0.66, 0.8);
+      const tFl = (srcY - floorY) / Math.max(0.05, (srcY - floorY) + (lstY - floorY));
+      const gX = this.sourceXZ[0] + (this.listenerXZ[0] - this.sourceXZ[0]) * tFl;
+      const gZ = this.sourceXZ[1] + (this.listenerXZ[1] - this.sourceXZ[1]) * tFl;
+      pushSeg(this.sourceXZ[0], srcY, this.sourceXZ[1], gX, floorY, gZ, 0.62, 0.38, 0.98, 0.55);
+      pushSeg(gX, floorY, gZ, this.listenerXZ[0], lstY, this.listenerXZ[1], 0.62, 0.38, 0.98, 0.55);
+    } else {
+      const c = [0.22, 0.78, 0.95, 0.42];
+      pushSeg(-hx, floorY, -hz, hx, floorY, -hz, ...c);
+      pushSeg(hx, floorY, -hz, hx, floorY, hz, ...c);
+      pushSeg(hx, floorY, hz, -hx, floorY, hz, ...c);
+      pushSeg(-hx, floorY, hz, -hx, floorY, -hz, ...c);
+      pushSeg(-hx, ceilY, -hz, hx, ceilY, -hz, ...c);
+      pushSeg(hx, ceilY, -hz, hx, ceilY, hz, ...c);
+      pushSeg(hx, ceilY, hz, -hx, ceilY, hz, ...c);
+      pushSeg(-hx, ceilY, hz, -hx, ceilY, -hz, ...c);
+      pushSeg(-hx, floorY, -hz, -hx, ceilY, -hz, ...c);
+      pushSeg(hx, floorY, -hz, hx, ceilY, -hz, ...c);
+      pushSeg(hx, floorY, hz, hx, ceilY, hz, ...c);
+      pushSeg(-hx, floorY, hz, -hx, ceilY, hz, ...c);
+
+      pushSeg(this.sourceXZ[0], srcY, this.sourceXZ[1], this.listenerXZ[0], lstY, this.listenerXZ[1], 0.22, 0.96, 0.66, 0.75);
+      const tCe = (ceilY - srcY) / Math.max(0.05, (ceilY - srcY) + (ceilY - lstY));
+      const cX = this.sourceXZ[0] + (this.listenerXZ[0] - this.sourceXZ[0]) * tCe;
+      const cZ = this.sourceXZ[1] + (this.listenerXZ[1] - this.sourceXZ[1]) * tCe;
+      pushSeg(this.sourceXZ[0], srcY, this.sourceXZ[1], cX, ceilY, cZ, 0.62, 0.38, 0.98, 0.48);
+      pushSeg(cX, ceilY, cZ, this.listenerXZ[0], lstY, this.listenerXZ[1], 0.62, 0.38, 0.98, 0.48);
+    }
+
+    pushSeg(this.sourceXZ[0], floorY, this.sourceXZ[1], this.sourceXZ[0], srcY, this.sourceXZ[1], 0.15, 0.92, 0.98, 0.95);
+    pushSeg(this.listenerXZ[0], floorY, this.listenerXZ[1], this.listenerXZ[0], lstY, this.listenerXZ[1], 0.20, 0.95, 0.65, 0.95);
+    const otherSeat = this.activeSeat === 'B' ? this.seatAXZ : this.seatBXZ;
+    pushSeg(otherSeat[0], floorY, otherSeat[1], otherSeat[0], srcY, otherSeat[1], 0.98, 0.68, 0.22, 0.75);
+
+    return new Float32Array(verts);
   }
 
   triggerPulse(strength = 1.0) {
@@ -723,10 +901,18 @@ export class HoloAcousticEngine {
         : Math.min(1.0, this.irEnv[i] * 0.45 + slicePeak * 0.75);
     }
 
-    // 1. Render Real Spatial 3D Room Wave Field (X * Z * Amplitude)
+    // 1. Render True 3D Volumetric Room Wave Field (X * Y * Z) + 3D Room Architecture Lines
     if (this.viewMode === 'wave') {
-      const floorY = -0.14;
-      gl.disable(gl.BLEND);
+      const floorY = -this.halfH * 0.45;
+      const ceilY = floorY + this.halfH * 1.65;
+      const srcY = floorY + (ceilY - floorY) * this.sourceYNorm;
+      const lstY = floorY + (ceilY - floorY) * this.elevationBoost;
+      const slices = this.isOutdoor
+        ? [[floorY, 0.34], [lstY, 0.88]]
+        : [[floorY, 0.26], [lstY, 0.84], [ceilY * 0.92, 0.24]];
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.waveProg);
 
       const gLoc = gl.getAttribLocation(this.waveProg, 'aGrid');
@@ -742,7 +928,9 @@ export class HoloAcousticEngine {
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uPulseAge'), pulseAge);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uPulseAmp'), activeAmp);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uRT60'), this.rt60);
-      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uFloorY'), floorY);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uHalfH'), this.halfH);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uSourceY'), srcY);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uIsOutdoor'), this.isOutdoor ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uWallReflect'), this.wallReflect);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uDamping'), this.damping);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uWaveEnergy'), this.waveEnergy);
@@ -753,7 +941,6 @@ export class HoloAcousticEngine {
       gl.uniform4f(gl.getUniformLocation(this.waveProg, 'uEnv3'), this.liveEnv[12], this.liveEnv[13], this.liveEnv[14], this.liveEnv[15]);
       gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uAudio'), this.audio);
       gl.uniform3fv(gl.getUniformLocation(this.waveProg, 'uEye'), eye);
-      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), 1.0);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uShowResonance'), this.showResonance ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uShowStanding'), this.showStanding ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uStandingStrength'), this.standingStrength);
@@ -763,10 +950,38 @@ export class HoloAcousticEngine {
       gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uResSpot1'), this.resSpots[1]);
       gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uResSpot2'), this.resSpots[2]);
       gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uResSpot3'), this.resSpots[3]);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uStandSpot0'), this.standSpots[0]);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uStandSpot1'), this.standSpots[1]);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uStandSpot2'), this.standSpots[2]);
+      gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uStandSpot3'), this.standSpots[3]);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.waveIdxBuf);
-      gl.drawElements(gl.TRIANGLES, this.waveIdxCount, gl.UNSIGNED_SHORT, 0);
+      slices.forEach(([sliceY, alpha], idx) => {
+        gl.depthMask(idx === 0);
+        gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uSliceY'), sliceY);
+        gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), alpha);
+        gl.drawElements(gl.TRIANGLES, this.waveIdxCount, gl.UNSIGNED_SHORT, 0);
+      });
+      gl.depthMask(true);
       gl.disableVertexAttribArray(gLoc);
+
+      const lineVerts = this.buildRoomGeometryLines(srcY, lstY);
+      if (lineVerts.length && this.lineProg) {
+        gl.useProgram(this.lineProg);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.lineBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, lineVerts, gl.DYNAMIC_DRAW);
+        const lpLoc = gl.getAttribLocation(this.lineProg, 'aPos');
+        const lcLoc = gl.getAttribLocation(this.lineProg, 'aCol');
+        gl.enableVertexAttribArray(lpLoc);
+        gl.enableVertexAttribArray(lcLoc);
+        gl.vertexAttribPointer(lpLoc, 3, gl.FLOAT, false, 28, 0);
+        gl.vertexAttribPointer(lcLoc, 4, gl.FLOAT, false, 28, 12);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.lineProg, 'uMVP'), false, mvp);
+        gl.drawArrays(gl.LINES, 0, lineVerts.length / 7);
+        gl.disableVertexAttribArray(lpLoc);
+        gl.disableVertexAttribArray(lcLoc);
+      }
+      gl.disable(gl.BLEND);
     }
 
     // 2. Render Real 3D STFT Spectrogram Terrain (Time * Freq * dB) + Coherent Mirror Base

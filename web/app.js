@@ -9,11 +9,12 @@ import { HoloAcousticEngine } from './holo3d.js';
 
 const STORAGE_KEY = 'reverbrooms_web_v2';
 const PRESET_SPOTS = [
-  { name: 'Center', x: 0.50, y: 0.50 },
-  { name: 'Near', x: 0.36, y: 0.38 },
-  { name: 'Far Wall', x: 0.90, y: 0.50 },
-  { name: 'Corner', x: 0.88, y: 0.86 },
-  { name: 'Next Room', x: 1.14, y: 0.50 }
+  { name: 'Center', x: 0.50, y: 0.50, z: 0.45 },
+  { name: 'Near', x: 0.36, y: 0.38, z: 0.42 },
+  { name: 'Far Wall', x: 0.90, y: 0.50, z: 0.45 },
+  { name: 'Corner', x: 0.88, y: 0.86, z: 0.42 },
+  { name: 'High / Ceiling', x: 0.50, y: 0.50, z: 0.85 },
+  { name: 'Next Room', x: 1.14, y: 0.50, z: 0.45 }
 ];
 const WALK_DELAYS = [0, 3, 5, 10];
 
@@ -58,7 +59,12 @@ const state = {
   detectedModes: [],
   detectedModesKey: '',
   showResonances: false,
-  showStandingWaves: false
+  showStandingWaves: false,
+  spaceType: 'indoor',
+  activeSeat: 'A',
+  roomToneMix: 0.35,
+  isRecordingTake: false,
+  lastTake: null
 };
 
 let audioCtx = null;
@@ -96,6 +102,15 @@ let resMicStream = null;
 let resMicSrc = null;
 let resAnalyser = null;
 let resFreqFloat = null;
+
+let roomToneNode = null;
+let roomToneGain = null;
+let roomToneRoomId = null;
+let mixedRecNode = null;
+let wetRecNode = null;
+let recSilentSink = null;
+let takeMixedChunks = [];
+let takeWetChunks = [];
 
 const el = (id) => document.getElementById(id);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
@@ -163,7 +178,20 @@ function computeModelOverlayData(room = getSelectedRoom()) {
     resSpots.push([sx, sy, spotStrength, 1.0]);
   }
 
-  return { nx, ny, standingStrength, resStrength, resSpots, modes };
+  const measuredSpots = AcousticDSP.measureSpotPressuresAtFreq(room?.positions || [], f, room?.sampleRate || 48000);
+  const standSpots = [];
+  for (let i = 0; i < 4; i++) {
+    const sp = measuredSpots[i];
+    if (!sp) {
+      standSpots.push([0.5, 0.5, 0, 0]);
+      continue;
+    }
+    const sx = Math.max(0.05, Math.min(0.95, 0.5 + ((sp.y ?? 0.5) - 0.5) * 0.85));
+    const sy = Math.max(0.05, Math.min(0.95, 0.5 + ((sp.x ?? 0.5) - 0.5) * 0.85));
+    standSpots.push([sx, sy, sp.pressure01, 1.0]);
+  }
+
+  return { nx, ny, standingStrength, resStrength, resSpots, standSpots, measuredSpots, modes };
 }
 
 function syncStandingModeOverlay(room = getSelectedRoom()) {
@@ -175,8 +203,17 @@ function syncStandingModeOverlay(room = getSelectedRoom()) {
     standingMode: [ov.nx, ov.ny],
     standingStrength: ov.standingStrength,
     resStrength: ov.resStrength,
-    resSpots: ov.resSpots
+    resSpots: ov.resSpots,
+    standSpots: ov.standSpots
   });
+  if (room) {
+    holoEngine.setSceneActors({
+      seatA: { x: room.seatAX ?? room.speakerX ?? 0.5, y: room.seatAY ?? room.speakerY ?? 0.18 },
+      seatB: { x: room.seatBX ?? 0.78, y: room.seatBY ?? 0.82 },
+      activeSeat: state.activeSeat,
+      isOutdoor: room.spaceType === 'outdoor'
+    });
+  }
 }
 
 function buildDemoRooms() {
@@ -190,9 +227,13 @@ function buildDemoRooms() {
       id: uid(),
       name: preset.name,
       sampleRate: sr,
+      spaceType: preset.spaceType || 'indoor',
       dims: preset.dims ? { ...preset.dims } : { l: 4.8, w: 3.6, h: 2.6 },
       speakerX: 0.5, speakerY: 0.18,
+      seatAX: 0.5, seatAY: 0.18,
+      seatBX: 0.78, seatBY: 0.82,
       listenerX: 0.5, listenerY: 0.58,
+      roomToneSamples: null,
       acousticTag: cA.acousticTag,
       isDemo: true,
       positions: [
@@ -245,6 +286,11 @@ function loadStore() {
       }
       return {
         ...r,
+        spaceType: r.spaceType || 'indoor',
+        seatAX: r.seatAX ?? r.speakerX ?? 0.5,
+        seatAY: r.seatAY ?? r.speakerY ?? 0.18,
+        seatBX: r.seatBX ?? 0.78,
+        seatBY: r.seatBY ?? 0.82,
         dims: r.dims || { l: 4.5, w: 3.6, h: 2.6 },
         positions: (r.positions || []).map((p) => ({
           ...p,
@@ -295,6 +341,10 @@ async function ensureAudioGraph() {
     outAnalyser.connect(limiter);
     limiter.connect(audioCtx.destination);
 
+    roomToneGain = audioCtx.createGain();
+    roomToneGain.gain.value = state.roomToneMix * 0.25;
+    roomToneGain.connect(outAnalyser);
+
     applyMixGains();
   }
   if (audioCtx.state === 'suspended') await audioCtx.resume();
@@ -310,6 +360,36 @@ function applyMixGains() {
   const m = state.wetMix;
   dryGain.gain.value = 1 - m * 0.62;
   wetGain.gain.value = m * 0.95;
+  if (roomToneGain) roomToneGain.gain.value = state.roomToneMix * 0.25;
+}
+
+function syncRoomTonePlayback(room = getSelectedRoom()) {
+  if (!audioCtx || !roomToneGain) return;
+  const samples = room?.roomToneSamples;
+  if (!samples || !samples.length || state.roomToneMix <= 0.01) {
+    if (roomToneNode) {
+      try { roomToneNode.stop(); } catch {}
+      roomToneNode.disconnect();
+      roomToneNode = null;
+      roomToneRoomId = null;
+    }
+    return;
+  }
+  roomToneGain.gain.value = state.roomToneMix * 0.25;
+  if (roomToneRoomId === room.id && roomToneNode) return;
+  if (roomToneNode) {
+    try { roomToneNode.stop(); } catch {}
+    roomToneNode.disconnect();
+  }
+  const buf = audioCtx.createBuffer(1, samples.length, room.sampleRate || 48000);
+  buf.copyToChannel(new Float32Array(samples), 0);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.loop = true;
+  src.connect(roomToneGain);
+  src.start();
+  roomToneNode = src;
+  roomToneRoomId = room.id;
 }
 
 function syncConvolverIR() {
@@ -360,6 +440,7 @@ function syncConvolverIR() {
       envelopment: (p0.envelopment || 45) / 100
     });
     syncStandingModeOverlay(room);
+    syncRoomTonePlayback(room);
   }
 }
 
@@ -469,8 +550,11 @@ async function runSweepCapture(isCalibration) {
     }
 
     const usePing = !isCalibration && state.captureMode === 'ping';
+    const useTransient = !isCalibration && state.captureMode === 'transient';
     let signal, inverse, singlePing, spacingSamples, totalDur;
-    if (usePing) {
+    if (useTransient) {
+      totalDur = 5.5;
+    } else if (usePing) {
       const pRes = AcousticDSP.generatePingBurst(sr, 5, 0.72);
       signal = pRes.burst;
       singlePing = pRes.singlePing;
@@ -485,7 +569,9 @@ async function runSweepCapture(isCalibration) {
       inverse = sRes.inverse;
     }
 
-    state.status = isCalibration ? 'Capturing near-field profile...' : (usePing ? 'Firing 5 echo sonar pings...' : 'Recording room sweep...');
+    state.status = isCalibration
+      ? 'Capturing near-field profile...'
+      : (useTransient ? 'Clap slate / pop balloon now (5.5s window)...' : (usePing ? 'Firing 5 echo sonar pings...' : 'Recording room sweep...'));
     renderUI();
 
     const chunks = [];
@@ -495,15 +581,17 @@ async function runSweepCapture(isCalibration) {
       state.level = vis.rms; state.waveform = vis.wave; state.spectrum = vis.bars;
     };
 
-    const sigBuf = audioCtx.createBuffer(1, signal.length, sr);
-    sigBuf.copyToChannel(signal, 0);
-    const playSrc = audioCtx.createBufferSource();
-    const outGainNode = audioCtx.createGain();
-    outGainNode.gain.value = playGain;
-    playSrc.buffer = sigBuf;
-    playSrc.connect(outGainNode);
-    outGainNode.connect(audioCtx.destination);
-    playSrc.start();
+    if (!useTransient) {
+      const sigBuf = audioCtx.createBuffer(1, signal.length, sr);
+      sigBuf.copyToChannel(signal, 0);
+      const playSrc = audioCtx.createBufferSource();
+      const outGainNode = audioCtx.createGain();
+      outGainNode.gain.value = playGain;
+      playSrc.buffer = sigBuf;
+      playSrc.connect(outGainNode);
+      outGainNode.connect(audioCtx.destination);
+      playSrc.start();
+    }
 
     const start = performance.now();
     await new Promise((resolve) => {
@@ -519,7 +607,7 @@ async function runSweepCapture(isCalibration) {
     capAnalyser = null; capFreqBins = null;
     stream.getTracks().forEach((t) => t.stop());
 
-    state.status = usePing ? 'Averaging echo pings...' : 'Deconvolving impulse response...';
+    state.status = useTransient ? 'Slicing transient & gating tail...' : (usePing ? 'Averaging echo pings...' : 'Deconvolving impulse response...');
     renderUI();
 
     const totalLen = chunks.reduce((a, c) => a + c.length, 0);
@@ -527,10 +615,14 @@ async function runSweepCapture(isCalibration) {
     let off = 0;
     for (const c of chunks) { recorded.set(c, off); off += c.length; }
 
-    let ir = usePing
-      ? AcousticDSP.extractPingIR(recorded, singlePing, spacingSamples, 5, sr)
-      : AcousticDSP.deconvolve(recorded, inverse, sr);
-    if (!isCalibration && state.calibration?.irSamples?.length) {
+    const activeRoom = getSelectedRoom();
+    const isOutdoor = (activeRoom?.spaceType || state.spaceType) === 'outdoor';
+    let ir = useTransient
+      ? AcousticDSP.extractTransientIR(recorded, sr, isOutdoor)
+      : (usePing
+        ? AcousticDSP.extractPingIR(recorded, singlePing, spacingSamples, 5, sr)
+        : AcousticDSP.deconvolve(recorded, inverse, sr));
+    if (!isCalibration && !useTransient && state.calibration?.irSamples?.length) {
       ir = AcousticDSP.applyCalibration(ir, new Float32Array(state.calibration.irSamples));
     }
     const analysis = AcousticDSP.analyze(ir, sr);
@@ -548,6 +640,7 @@ async function runSweepCapture(isCalibration) {
       const solved = computeAutoPlacement(state.anchorPos, state.selectedSpot.name, state.rigMode);
       const pos = {
         name: state.selectedSpot.name, x: solved.target.x, y: solved.target.y,
+        z: state.selectedSpot.z ?? 0.45,
         irSamples: Array.from(ir), ...analysis
       };
       const sIdx = state.sessionPositions.findIndex((p) => p.name === pos.name);
@@ -576,6 +669,113 @@ async function runSweepCapture(isCalibration) {
     capAnalyser = null; capFreqBins = null;
     renderUI();
   }
+}
+
+async function captureRoomTone() {
+  if (state.isRecording) return;
+  const room = getSelectedRoom();
+  if (!room) return;
+  let stream;
+  try {
+    state.isRecording = true;
+    state.status = 'Capturing 5s ambient Room Tone...';
+    renderUI();
+    await ensureAudioGraph();
+    stream = await getRawMicStream(false);
+    const sr = audioCtx.sampleRate;
+    const src = audioCtx.createMediaStreamSource(stream);
+    const rec = new AudioWorkletNode(audioCtx, 'recorder-processor');
+    src.connect(rec);
+    const chunks = [];
+    rec.port.onmessage = (e) => {
+      chunks.push(e.data);
+      const vis = AcousticDSP.extractLiveVisuals(e.data);
+      state.level = vis.rms; state.waveform = vis.wave; state.spectrum = vis.bars;
+    };
+    const start = performance.now();
+    await new Promise((resolve) => {
+      const timer = setInterval(() => {
+        const elap = (performance.now() - start) / 1000;
+        state.captureProgress = Math.min(1, elap / 5.0);
+        if (elap >= 5.0) { clearInterval(timer); resolve(); }
+      }, 60);
+    });
+    src.disconnect(); rec.disconnect();
+    stream.getTracks().forEach((t) => t.stop());
+    const len = chunks.reduce((a, c) => a + c.length, 0);
+    const flat = new Float32Array(len);
+    let o = 0;
+    for (const c of chunks) { flat.set(c, o); o += c.length; }
+    // Keep up to ~5s (max 96k compact floats) for smooth ambient loop
+    room.roomToneSamples = Array.from(flat.slice(0, Math.min(len, sr * 5)));
+    state.status = `Room Tone saved (${(room.roomToneSamples.length / sr).toFixed(1)}s)`;
+    saveStore();
+    syncRoomTonePlayback(room);
+  } catch (err) {
+    state.status = `Room Tone error: ${err.message}`;
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+  } finally {
+    state.isRecording = false;
+    state.level = 0;
+    renderUI();
+  }
+}
+
+function flattenStereoChunks(chunks) {
+  const len = chunks.reduce((a, c) => a + c.left.length, 0);
+  const left = new Float32Array(len);
+  const right = new Float32Array(len);
+  let off = 0;
+  for (const c of chunks) {
+    left.set(c.left, off);
+    right.set(c.right, off);
+    off += c.left.length;
+  }
+  return { left, right };
+}
+
+async function toggleTakeRecording() {
+  await ensureAudioGraph();
+  if (!state.isRecordingTake) {
+    takeMixedChunks = [];
+    takeWetChunks = [];
+    recSilentSink = audioCtx.createGain();
+    recSilentSink.gain.value = 0;
+    recSilentSink.connect(audioCtx.destination);
+    mixedRecNode = new AudioWorkletNode(audioCtx, 'stereo-recorder-processor', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+    wetRecNode = new AudioWorkletNode(audioCtx, 'stereo-recorder-processor', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+    mixedRecNode.port.onmessage = (e) => takeMixedChunks.push(e.data);
+    wetRecNode.port.onmessage = (e) => takeWetChunks.push(e.data);
+    outAnalyser.connect(mixedRecNode);
+    wetGain.connect(wetRecNode);
+    mixedRecNode.connect(recSilentSink);
+    wetRecNode.connect(recSilentSink);
+    state.isRecordingTake = true;
+    renderUI();
+  } else {
+    try { outAnalyser.disconnect(mixedRecNode); } catch {}
+    try { wetGain.disconnect(wetRecNode); } catch {}
+    try { mixedRecNode?.disconnect(); wetRecNode?.disconnect(); recSilentSink?.disconnect(); } catch {}
+    mixedRecNode = null; wetRecNode = null; recSilentSink = null;
+    state.isRecordingTake = false;
+    const mixed = flattenStereoChunks(takeMixedChunks);
+    const wet = flattenStereoChunks(takeWetChunks);
+    state.lastTake = { mixedL: mixed.left, mixedR: mixed.right, wetL: wet.left, wetR: wet.right, sampleRate: audioCtx.sampleRate };
+    renderUI();
+  }
+}
+
+function downloadTakeStem(kind = 'mixed') {
+  if (!state.lastTake) return;
+  const room = getSelectedRoom();
+  const base = (room?.name || 'Take').replace(/\s+/g, '_');
+  const blob = kind === 'wet'
+    ? AcousticDSP.encodeWAV(state.lastTake.wetL, state.lastTake.wetR, state.lastTake.sampleRate)
+    : AcousticDSP.encodeWAV(state.lastTake.mixedL, state.lastTake.mixedR, state.lastTake.sampleRate);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${base}_${kind === 'wet' ? 'WetOnly' : 'Mixed'}.wav`;
+  a.click();
 }
 
 async function triggerAudition(preset) {
@@ -843,8 +1043,13 @@ function createNewRoom(customName = '', initialPositions = []) {
     id: uid(),
     name: cleanName,
     sampleRate: audioCtx ? audioCtx.sampleRate : 48000,
+    spaceType: state.spaceType || 'indoor',
     dims: { l: 4.5, w: 3.6, h: 2.6 },
-    speakerX: 0.5, speakerY: 0.2, listenerX: 0.5, listenerY: 0.65,
+    speakerX: 0.5, speakerY: 0.2,
+    seatAX: 0.5, seatAY: 0.2,
+    seatBX: 0.78, seatBY: 0.82,
+    listenerX: 0.5, listenerY: 0.65,
+    roomToneSamples: null,
     acousticTag: tag,
     isDemo: false,
     positions
@@ -869,7 +1074,34 @@ function renderUI() {
 
   el('btn-calibrate').disabled = state.isRecording;
   el('btn-capture-spot').disabled = state.isRecording || !room;
-  el('btn-capture-spot').textContent = `Capture "${state.selectedSpot.name}" Sweep`;
+  el('btn-capture-spot').textContent = state.captureMode === 'transient'
+    ? `Arm "${state.selectedSpot.name}" Clap / Slate`
+    : (state.captureMode === 'ping' ? `Capture "${state.selectedSpot.name}" Ping` : `Capture "${state.selectedSpot.name}" Sweep`);
+  if (el('btn-room-tone')) el('btn-room-tone').disabled = state.isRecording || !room;
+  if (el('room-tone-badge')) el('room-tone-badge').classList.toggle('hidden', !(room?.roomToneSamples?.length));
+  const spType = room?.spaceType || state.spaceType;
+  if (el('space-indoor')) el('space-indoor').classList.toggle('selected', spType !== 'outdoor');
+  if (el('space-outdoor')) el('space-outdoor').classList.toggle('selected', spType === 'outdoor');
+  if (el('capture-guide-box')) {
+    el('capture-guide-box').innerHTML = spType === 'outdoor'
+      ? '<strong>Outdoor / Open Workflow:</strong> 1) Switch signal to <b>Clap / Slate / Balloon</b> · 2) Record 2+ spots (Near &amp; Far Wall/Cliff) — 80Hz wind filter &amp; tail gate apply automatically · 3) Capture 5s <b>Room Tone</b> for seamless wild track blending.'
+      : '<strong>Indoor 3D Workflow:</strong> 1) Calibrate speaker 15cm from mic · 2) Capture <b>Center</b>, <b>Corner</b> &amp; <b>High / Ceiling</b> for true 3D height &amp; real multi-spot standing waves · 3) Optional 5s <b>Room Tone</b>.';
+  }
+  if (el('seat-a')) el('seat-a').classList.toggle('selected', state.activeSeat === 'A');
+  if (el('seat-b')) el('seat-b').classList.toggle('selected', state.activeSeat === 'B');
+  if (el('sl-roomtone')) el('sl-roomtone').value = String(state.roomToneMix);
+  if (el('val-roomtone')) el('val-roomtone').textContent = `${Math.round(state.roomToneMix * 100)}%`;
+  if (el('btn-record-take')) {
+    el('btn-record-take').textContent = state.isRecordingTake ? '■ Stop Recording Take' : '● Record Live Take (Mixed + Wet Stem)';
+    el('btn-record-take').classList.toggle('recording', state.isRecordingTake);
+  }
+  if (el('take-export-bar')) {
+    el('take-export-bar').classList.toggle('hidden', !state.lastTake);
+    if (state.lastTake && el('take-status-label')) {
+      const dur = (state.lastTake.mixedL.length / Math.max(1, state.lastTake.sampleRate)).toFixed(1);
+      el('take-status-label').textContent = `Take ready (${dur}s stereo) — export Mixed & Wet-Only DAW stems`;
+    }
+  }
   el('cal-badge').classList.toggle('hidden', !state.calibration);
 
   const chips = el('spot-chips');
@@ -1209,6 +1441,47 @@ function bindEvents() {
   bindSlider('sl-decay', 'val-decay', 'decayScale', true);
   bindSlider('sl-damp', 'val-damp', 'damping', true);
   bindSlider('sl-width', 'val-width', 'stereoWidth', true);
+  bindSlider('sl-roomtone', 'val-roomtone', 'roomToneMix', false);
+  el('sl-roomtone').oninput = (e) => {
+    state.roomToneMix = parseFloat(e.target.value);
+    el('val-roomtone').textContent = `${Math.round(state.roomToneMix * 100)}%`;
+    applyMixGains();
+    syncRoomTonePlayback();
+  };
+
+  if (el('btn-record-take')) el('btn-record-take').onclick = toggleTakeRecording;
+  if (el('btn-dl-mixed')) el('btn-dl-mixed').onclick = () => downloadTakeStem('mixed');
+  if (el('btn-dl-wet')) el('btn-dl-wet').onclick = () => downloadTakeStem('wet');
+  if (el('btn-room-tone')) el('btn-room-tone').onclick = captureRoomTone;
+
+  const setSeat = (seat) => {
+    const room = getSelectedRoom();
+    if (!room) return;
+    state.activeSeat = seat;
+    if (seat === 'A') {
+      room.speakerX = room.seatAX ?? 0.5;
+      room.speakerY = room.seatAY ?? 0.18;
+    } else {
+      room.speakerX = room.seatBX ?? 0.78;
+      room.speakerY = room.seatBY ?? 0.82;
+    }
+    syncConvolverIR();
+    renderUI();
+  };
+  if (el('seat-a')) el('seat-a').onclick = () => setSeat('A');
+  if (el('seat-b')) el('seat-b').onclick = () => setSeat('B');
+  if (el('btn-swap-seats')) el('btn-swap-seats').onclick = () => {
+    const room = getSelectedRoom();
+    if (!room) return;
+    const sx = room.speakerX, sy = room.speakerY;
+    room.speakerX = room.listenerX; room.speakerY = room.listenerY;
+    room.listenerX = sx; room.listenerY = sy;
+    if (state.activeSeat === 'A') { room.seatAX = room.speakerX; room.seatAY = room.speakerY; }
+    else { room.seatBX = room.speakerX; room.seatBY = room.speakerY; }
+    saveStore();
+    syncConvolverIR();
+    renderUI();
+  };
 
   el('sl-height').oninput = (e) => {
     const v = parseFloat(e.target.value);
@@ -1288,11 +1561,34 @@ function bindEvents() {
     state.captureMode = 'sweep';
     el('sig-sweep').classList.add('selected');
     el('sig-ping').classList.remove('selected');
+    el('sig-transient')?.classList.remove('selected');
+    renderUI();
   };
   el('sig-ping').onclick = () => {
     state.captureMode = 'ping';
     el('sig-ping').classList.add('selected');
     el('sig-sweep').classList.remove('selected');
+    el('sig-transient')?.classList.remove('selected');
+    renderUI();
+  };
+  if (el('sig-transient')) el('sig-transient').onclick = () => {
+    state.captureMode = 'transient';
+    el('sig-transient').classList.add('selected');
+    el('sig-sweep').classList.remove('selected');
+    el('sig-ping').classList.remove('selected');
+    renderUI();
+  };
+  if (el('space-indoor')) el('space-indoor').onclick = () => {
+    state.spaceType = 'indoor';
+    const room = getSelectedRoom();
+    if (room) { room.spaceType = 'indoor'; saveStore(); syncConvolverIR(); }
+    renderUI();
+  };
+  if (el('space-outdoor')) el('space-outdoor').onclick = () => {
+    state.spaceType = 'outdoor';
+    const room = getSelectedRoom();
+    if (room) { room.spaceType = 'outdoor'; saveStore(); syncConvolverIR(); }
+    renderUI();
   };
   el('chk-auto-gain').onchange = (e) => { state.autoGain = e.target.checked; };
 
@@ -1390,7 +1686,7 @@ function startAnimationLoop() {
       if (el('standing-wave-canvas')) {
         const room = getSelectedRoom();
         const ov = computeModelOverlayData(room);
-        drawStandingWaveMap(el('standing-wave-canvas'), state.resFreqHz, getRoomDims(room), t, ov.standingStrength);
+        drawStandingWaveMap(el('standing-wave-canvas'), state.resFreqHz, getRoomDims(room), t, ov.standingStrength, ov.measuredSpots);
       }
       if (state.resRunning && resAnalyser && resFreqFloat && audioCtx) {
         const nowMs = performance.now();

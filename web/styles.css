@@ -258,3 +258,23 @@ html, body {
   width: 54px; background: #0d111e; color: var(--text);
   border: 1px solid var(--border); border-radius: 7px; padding: 3px 6px; font-size: 0.78rem;
 }
+
+.guide-box {
+  background: rgba(38, 224, 245, 0.08);
+  border: 1px solid rgba(38, 224, 245, 0.25);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.76rem;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.btn-take {
+  background: rgba(250, 92, 112, 0.16);
+  color: #ff8e9e;
+  border: 1px solid rgba(250, 92, 112, 0.4);
+}
+.btn-take.recording {
+  background: #e03b54;
+  color: #fff;
+}

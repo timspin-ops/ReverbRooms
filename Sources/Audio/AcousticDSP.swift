@@ -12,6 +12,17 @@ struct AnalysisResult {
     let acousticTag: String
 }
 
+struct SpotPressure: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let name: String
+    let x: Double
+    let y: Double
+    let z: Double
+    let db: Float
+    let relativeDb: Float
+    let pressure01: Float
+}
+
 enum AcousticDSP {
     // MARK: - Farina Logarithmic Sine Sweep
 
@@ -508,6 +519,134 @@ enum AcousticDSP {
         }
 
         return (left, right)
+    }
+
+    // MARK: - Outdoor / Transient IR Capture & Pure-Model Standing-Wave Measurement
+
+    static func extractTransientIR(recorded: [Float], sampleRate: Double, isOutdoor: Bool) -> [Float] {
+        let n = recorded.count
+        guard n > 512 else { return [Float](repeating: 0, count: max(512, Int(sampleRate * 0.5))) }
+        var sig = [Float](repeating: 0, count: n)
+        if isOutdoor {
+            let rc = 1.0 / (2.0 * Double.pi * 80.0)
+            let dt = 1.0 / sampleRate
+            let alpha = Float(rc / (rc + dt))
+            var prevX = recorded[0]
+            var prevY: Float = 0
+            for i in 0..<n {
+                prevY = alpha * (prevY + recorded[i] - prevX)
+                prevX = recorded[i]
+                sig[i] = prevY
+            }
+        } else {
+            sig = recorded
+        }
+
+        let aStart = min(n - 1, Int(sampleRate * 0.05))
+        let aEnd = min(n, Int(sampleRate * 0.35))
+        var sumSq: Float = 0
+        for i in aStart..<aEnd { sumSq += sig[i] * sig[i] }
+        let ambientRms = sqrt(sumSq / Float(max(1, aEnd - aStart)))
+        let thresh = max(0.08, ambientRms * 6.0)
+
+        var onsetIdx = -1
+        var peakVal: Float = 0
+        let win15 = Int(sampleRate * 0.015)
+        for i in aStart..<n {
+            let a = abs(sig[i])
+            if onsetIdx < 0 && a >= thresh { onsetIdx = i }
+            if onsetIdx >= 0 && i < onsetIdx + win15 {
+                if a > peakVal { peakVal = a }
+            }
+            if onsetIdx >= 0 && i >= onsetIdx + win15 { break }
+        }
+        if onsetIdx < 0 {
+            var maxIdx = 0
+            for i in 0..<n where abs(sig[i]) > abs(sig[maxIdx]) { maxIdx = i }
+            onsetIdx = maxIdx
+            peakVal = max(1e-4, abs(sig[maxIdx]))
+        }
+
+        let pre = Int(sampleRate * 0.002)
+        let startIdx = max(0, onsetIdx - pre)
+        let maxLen = min(Int(sampleRate * 3.5), n - startIdx)
+        var ir = [Float](repeating: 0, count: max(512, maxLen))
+        let gain: Float = peakVal > 1e-4 ? (0.92 / peakVal) : 1.0
+
+        let win = max(64, Int(sampleRate * 0.04))
+        let floorGate = max(1e-4, ambientRms * gain * 1.45)
+        var fadeStart = maxLen
+        var idx = Int(sampleRate * 0.12)
+        while idx + win < maxLen {
+            var wSq: Float = 0
+            for k in 0..<win {
+                let v = sig[startIdx + idx + k] * gain
+                wSq += v * v
+            }
+            if sqrt(wSq / Float(win)) <= floorGate {
+                fadeStart = idx
+                break
+            }
+            idx += win
+        }
+        let fadeLen = max(1, Int(sampleRate * 0.18))
+        for i in 0..<maxLen {
+            var v = sig[startIdx + i] * gain
+            if i > fadeStart {
+                let g = max(0, 1.0 - Float(i - fadeStart) / Float(fadeLen))
+                v *= g * g
+            }
+            ir[i] = v
+        }
+        return ir
+    }
+
+    private static func goertzelMagDb(samples: [Float], freqHz: Double, sampleRate: Double) -> Float {
+        let n = min(samples.count, Int(sampleRate * 1.2))
+        guard n >= 64 else { return -60 }
+        let omega = (2.0 * Double.pi * freqHz) / sampleRate
+        let coeff = 2.0 * cos(omega)
+        var q0 = 0.0, q1 = 0.0, q2 = 0.0
+        for i in 0..<n {
+            q0 = coeff * q1 - q2 + Double(samples[i])
+            q2 = q1
+            q1 = q0
+        }
+        let power = max(1e-12, q1 * q1 + q2 * q2 - q1 * q2 * coeff)
+        let mag = sqrt(power) / (Double(n) * 0.5)
+        return Float(20.0 * log10(max(1e-6, mag)))
+    }
+
+    static func measureSpotPressures(
+        positions: [CapturePosition],
+        freqHz: Float,
+        sampleRate: Double
+    ) -> [SpotPressure] {
+        guard !positions.isEmpty else { return [] }
+        let targetF = Double(max(30, min(2000, freqHz)))
+        let midRefs: [Double] = [450, 720, 1150, 1750]
+
+        var raw: [(CapturePosition, Float, Float)] = []
+        for pos in positions {
+            let db = goertzelMagDb(samples: pos.irSamples, freqHz: targetF, sampleRate: sampleRate)
+            var midSum: Float = 0
+            for mf in midRefs {
+                midSum += goertzelMagDb(samples: pos.irSamples, freqHz: mf, sampleRate: sampleRate)
+            }
+            let relDb = db - (midSum / Float(midRefs.count))
+            raw.append((pos, db, relDb))
+        }
+        let rels = raw.map(\.2)
+        let minR = rels.min() ?? -10
+        let maxR = rels.max() ?? 0
+        let span = max(3.0, maxR - minR)
+
+        return raw.map { pos, db, relDb in
+            let normRel = (relDb - minR) / span
+            let absBoost = max(0, min(1, (relDb + 8.0) / 16.0))
+            let p01 = max(0.08, min(1.0, normRel * 0.6 + absBoost * 0.4))
+            return SpotPressure(name: pos.name, x: pos.x, y: pos.y, z: pos.z, db: db, relativeDb: relDb, pressure01: p01)
+        }
     }
 
     // MARK: - Demo Room IR Synthesizer

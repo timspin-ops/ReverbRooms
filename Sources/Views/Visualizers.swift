@@ -448,3 +448,146 @@ struct WalkableFloorplanView: View {
         }
     }
 }
+
+struct AcousticSpace3DView: View {
+    let spaceType: SpaceType
+    let speakerX: Double
+    let speakerY: Double
+    let seatBX: Double
+    let seatBY: Double
+    let listenerX: Double
+    let listenerY: Double
+    let listenerZ: Double
+    let positions: [CapturePosition]
+    let spotPressures: [SpotPressure]
+    let showStanding: Bool
+    let isPlaying: Bool
+
+    @State private var yaw: Double = 0.62
+    @State private var pitch: Double = 0.44
+    @State private var lastDrag: CGSize = .zero
+
+    private func project(x: Double, y: Double, z: Double, size: CGSize) -> CGPoint {
+        let cy = cos(yaw), sy = sin(yaw)
+        let cp = cos(pitch), sp = sin(pitch)
+        let rx = x * cy - z * sy
+        let rz = x * sy + z * cy
+        let ry = y * cp - rz * sp
+        let depth = rz * cp + y * sp + 3.4
+        let scale = min(size.width, size.height) * 0.82 / max(1.0, depth)
+        return CGPoint(x: size.width * 0.5 + CGFloat(rx * scale), y: size.height * 0.56 - CGFloat(ry * scale))
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                let halfX = 1.0, halfZ = 0.82, floorY = -0.35, ceilY = 0.45
+                let sX = (speakerX - 0.5) * 1.65, sZ = (speakerY - 0.5) * 1.35, sY = floorY + (ceilY - floorY) * 0.38
+                let bX = (seatBX - 0.5) * 1.65, bZ = (seatBY - 0.5) * 1.35
+                let lX = (listenerX - 0.5) * 1.65, lZ = (listenerY - 0.5) * 1.35, lY = floorY + (ceilY - floorY) * listenerZ
+
+                func seg(_ ax: Double, _ ay: Double, _ az: Double, _ bx: Double, _ by: Double, _ bz: Double, _ color: Color, _ lw: CGFloat = 1.0) {
+                    var p = Path()
+                    p.move(to: project(x: ax, y: ay, z: az, size: size))
+                    p.addLine(to: project(x: bx, y: by, z: bz, size: size))
+                    ctx.stroke(p, with: .color(color), lineWidth: lw)
+                }
+
+                if spaceType == .outdoor {
+                    for idx in 0..<3 {
+                        let rr = [0.42, 0.78, 1.15][idx]
+                        for i in 0..<32 {
+                            let a0 = (Double(i) / 32.0) * .pi * 2.0
+                            let a1 = (Double(i + 1) / 32.0) * .pi * 2.0
+                            seg(cos(a0) * rr, floorY, sin(a0) * rr, cos(a1) * rr, floorY, sin(a1) * rr, Theme.cyan.opacity(0.45 - Double(idx) * 0.12), 1.0)
+                        }
+                    }
+                    // Horizon cliff/building arc
+                    for i in 0..<12 {
+                        let a0 = -0.7 + (Double(i) / 12.0) * 1.4
+                        let a1 = -0.7 + (Double(i + 1) / 12.0) * 1.4
+                        seg(cos(a0) * 1.15, floorY, sin(a0) * 1.15, cos(a1) * 1.15, floorY, sin(a1) * 1.15, Theme.amber.opacity(0.65), 1.4)
+                        seg(cos(a0) * 1.15, 0.25, sin(a0) * 1.15, cos(a1) * 1.15, 0.25, sin(a1) * 1.15, Theme.amber.opacity(0.35), 1.0)
+                    }
+                } else {
+                    // 3D Wireframe Box (Floor + Ceiling + 4 vertical walls)
+                    let boxCol = Theme.cyan.opacity(0.36)
+                    let corners: [(Double, Double)] = [(-halfX, -halfZ), (halfX, -halfZ), (halfX, halfZ), (-halfX, halfZ)]
+                    for i in 0..<4 {
+                        let a = corners[i], b = corners[(i + 1) % 4]
+                        seg(a.0, floorY, a.1, b.0, floorY, b.1, boxCol, 1.1)
+                        seg(a.0, ceilY, a.1, b.0, ceilY, b.1, boxCol, 0.9)
+                        seg(a.0, floorY, a.1, a.0, ceilY, a.1, boxCol, 0.9)
+                    }
+                    // Height wave slices (Floor + Listener Z + Ceiling)
+                    let slices = [floorY, lY, ceilY * 0.88]
+                    for (sIdx, sy) in slices.enumerated() {
+                        let alpha = sIdx == 1 ? 0.48 : 0.18
+                        for gx in stride(from: -halfX, through: halfX, by: 0.4) {
+                            var wave = Path()
+                            var first = true
+                            for gz in stride(from: -halfZ, through: halfZ, by: 0.14) {
+                                let d = sqrt(pow(gx - sX, 2) + pow(sy - sY, 2) + pow(gz - sZ, 2))
+                                let amp = isPlaying ? sin(d * 8.5 - t * 6.0) * 0.045 / (1.0 + d) : 0.0
+                                let pt = project(x: gx, y: sy + amp, z: gz, size: size)
+                                if first { wave.move(to: pt); first = false } else { wave.addLine(to: pt) }
+                            }
+                            ctx.stroke(wave, with: .color(Theme.cyan.opacity(alpha)), lineWidth: sIdx == 1 ? 1.2 : 0.8)
+                        }
+                    }
+                }
+
+                // Direct + 3D Floor/Ceiling bounce rays
+                seg(sX, sY, sZ, lX, lY, lZ, Theme.mint.opacity(0.75), 1.4)
+                let tFl = (sY - floorY) / max(0.05, (sY - floorY) + (lY - floorY))
+                let flX = sX + (lX - sX) * tFl, flZ = sZ + (lZ - sZ) * tFl
+                seg(sX, sY, sZ, flX, floorY, flZ, Theme.violet.opacity(0.55), 1.1)
+                seg(flX, floorY, flZ, lX, lY, lZ, Theme.violet.opacity(0.55), 1.1)
+                if spaceType == .indoor {
+                    let tCe = (ceilY - sY) / max(0.05, (ceilY - sY) + (ceilY - lY))
+                    let ceX = sX + (lX - sX) * tCe, ceZ = sZ + (lZ - sZ) * tCe
+                    seg(sX, sY, sZ, ceX, ceilY, ceZ, Theme.violet.opacity(0.42), 1.0)
+                    seg(ceX, ceilY, ceZ, lX, lY, lZ, Theme.violet.opacity(0.42), 1.0)
+                }
+
+                // Pure-model spot pressure dots in 3D space
+                if showStanding {
+                    for sp in spotPressures {
+                        let px = (sp.x - 0.5) * 1.65, pz = (sp.y - 0.5) * 1.35, py = floorY + (ceilY - floorY) * sp.z
+                        let pt = project(x: px, y: py, z: pz, size: size)
+                        let r = CGFloat(6.0 + Double(sp.pressure01) * 9.0)
+                        ctx.fill(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)),
+                                 with: .color((sp.pressure01 > 0.6 ? Theme.amber : Theme.cyan).opacity(0.72)))
+                    }
+                }
+
+                // Vertical height stems + dots for Seat B (Amber), Speaker (Cyan), Listener (Mint)
+                seg(bX, floorY, bZ, bX, sY, bZ, Theme.amber.opacity(0.65), 1.5)
+                let bPt = project(x: bX, y: sY, z: bZ, size: size)
+                ctx.fill(Path(ellipseIn: CGRect(x: bPt.x - 5, y: bPt.y - 5, width: 10, height: 10)), with: .color(Theme.amber))
+
+                seg(sX, floorY, sZ, sX, sY, sZ, Theme.cyan.opacity(0.95), 2.0)
+                let sPt = project(x: sX, y: sY, z: sZ, size: size)
+                ctx.fill(Path(ellipseIn: CGRect(x: sPt.x - 7, y: sPt.y - 7, width: 14, height: 14)), with: .color(Theme.cyan))
+
+                seg(lX, floorY, lZ, lX, lY, lZ, Theme.mint.opacity(0.95), 2.0)
+                let lPt = project(x: lX, y: lY, z: lZ, size: size)
+                ctx.fill(Path(ellipseIn: CGRect(x: lPt.x - 8, y: lPt.y - 8, width: 16, height: 16)), with: .color(Theme.mint))
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture()
+                    .onChanged { val in
+                        yaw += Double(val.translation.width - lastDrag.width) * 0.01
+                        pitch = min(1.3, max(0.12, pitch + Double(val.translation.height - lastDrag.height) * 0.008))
+                        lastDrag = val.translation
+                    }
+                    .onEnded { _ in lastDrag = .zero }
+            )
+        }
+        .background(Theme.bg.opacity(0.88))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.cardBorder, lineWidth: 1))
+    }
+}
