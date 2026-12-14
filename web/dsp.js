@@ -5,7 +5,8 @@ export const ROOM_PRESETS = [
     predelayMs: 4, density: 0.9, erGain: 0.32,
     tapsMs: [4.5, 8.2, 13.0, 19.5, 27.0],
     dims: { l: 3.6, w: 3.0, h: 2.5 },
-    spaceType: 'indoor',
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Treated Tracking Room · Dry 0.34s Decay · Controlled Low-End',
     seed: 101
   },
   {
@@ -14,7 +15,8 @@ export const ROOM_PRESETS = [
     predelayMs: 7, density: 0.8, erGain: 0.44,
     tapsMs: [7.5, 12.8, 19.0, 28.5, 39.0, 52.0],
     dims: { l: 5.2, w: 4.2, h: 2.7 },
-    spaceType: 'indoor',
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Furnished Domestic Room · Warm 0.52s Natural Early Reflections',
     seed: 151
   },
   {
@@ -23,7 +25,8 @@ export const ROOM_PRESETS = [
     predelayMs: 3, density: 0.95, erGain: 0.62,
     tapsMs: [3.2, 6.1, 9.4, 12.8, 16.5, 21.0, 26.5],
     dims: { l: 2.6, w: 2.1, h: 2.5 },
-    spaceType: 'indoor',
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Ceramic Tile Enclosure · Bright Flutter & Slapback',
     seed: 211
   },
   {
@@ -32,7 +35,8 @@ export const ROOM_PRESETS = [
     predelayMs: 12, density: 0.88, erGain: 0.46,
     tapsMs: [12.0, 18.5, 26.0, 35.0, 47.0, 61.0],
     dims: { l: 11.0, w: 8.0, h: 3.6 },
-    spaceType: 'indoor',
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Intimate Timber & Brick Room · Warm Midrange Bloom',
     seed: 263
   },
   {
@@ -41,16 +45,18 @@ export const ROOM_PRESETS = [
     predelayMs: 9, density: 0.78, erGain: 0.58,
     tapsMs: [8.0, 15.5, 23.0, 31.0, 42.0, 55.0, 72.0],
     dims: { l: 4.5, w: 3.2, h: 11.0 },
-    spaceType: 'indoor',
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Vertical Poured Concrete Shaft · Metallic Flutter & Height Modes',
     seed: 307
   },
   {
-    name: 'Concert Hall',
-    rt60Low: 2.35, rt60Mid: 1.95, rt60High: 1.15,
-    predelayMs: 24, density: 0.94, erGain: 0.42,
-    tapsMs: [22.0, 34.0, 48.0, 64.0, 82.0, 104.0],
-    dims: { l: 26.0, w: 17.0, h: 14.0 },
-    spaceType: 'indoor',
+    name: 'Carnegie Hall',
+    rt60Low: 2.05, rt60Mid: 1.85, rt60High: 1.22,
+    predelayMs: 24, density: 0.95, erGain: 0.44,
+    tapsMs: [21.0, 33.0, 47.0, 64.0, 82.0, 105.0],
+    dims: { l: 29.0, w: 21.0, h: 23.0 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Classic Timber & Plaster Hall · Published 1.85s Symphonic Decay',
     seed: 409
   },
   {
@@ -59,8 +65,33 @@ export const ROOM_PRESETS = [
     predelayMs: 42, density: 0.98, erGain: 0.45,
     tapsMs: [38.0, 56.0, 78.0, 102.0, 134.0, 168.0],
     dims: { l: 36.0, w: 18.0, h: 24.0 },
-    spaceType: 'indoor',
+    spaceType: 'indoor', geometry: 'dome',
+    provenance: 'Vaulted Limestone Nave · Soaring 3.6s Chanting Reverb',
     seed: 521
+  },
+  {
+    name: 'Hagia Sophia (Istanbul)',
+    rt60Low: 5.80, rt60Mid: 4.90, rt60High: 2.10,
+    predelayMs: 52, density: 0.99, erGain: 0.44,
+    tapsMs: [48.0, 74.0, 112.0, 162.0, 224.0, 310.0],
+    dims: { l: 75.0, w: 70.0, h: 55.0 },
+    spaceType: 'indoor', geometry: 'dome',
+    provenance: 'CAHRISMA / Icons of Sound Study · Coupled Monumental Dome',
+    seed: 587
+  },
+  {
+    name: 'Taj Mahal (Marble Dome)',
+    rt60Low: 4.40, rt60Mid: 5.10, rt60High: 3.90,
+    predelayMs: 19, density: 0.98, erGain: 0.66,
+    tapsMs: [18.0, 31.0, 44.0, 59.0, 78.0, 96.0],
+    resonantModes: [
+      { f: 165, amp: 0.018, rt: 3.4 },
+      { f: 330, amp: 0.012, rt: 2.8 }
+    ],
+    dims: { l: 17.7, w: 17.7, h: 24.4 },
+    spaceType: 'indoor', geometry: 'dome',
+    provenance: 'Polished White Marble Octagon · High-Frequency Shimmer Tail',
+    seed: 613
   },
   {
     name: "King's Chamber (Great Pyramid)",
@@ -74,16 +105,28 @@ export const ROOM_PRESETS = [
       { f: 438, amp: 0.008, rt: 1.7 }
     ],
     dims: { l: 10.45, w: 5.20, h: 5.80 },
-    spaceType: 'indoor',
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Red Aswan Granite Chamber · Famous 117/121 Hz Acoustic Modes',
     seed: 777
   },
   {
-    name: 'Mountain Canyon',
-    rt60Low: 3.10, rt60Mid: 2.65, rt60High: 1.05,
-    predelayMs: 85, density: 0.55, erGain: 0.65,
-    tapsMs: [88.0, 154.0, 235.0, 340.0, 465.0],
-    dims: { l: 42.0, w: 28.0, h: 30.0 },
-    spaceType: 'outdoor',
+    name: 'Stonehenge (2200 BC)',
+    rt60Low: 0.38, rt60Mid: 0.64, rt60High: 0.68,
+    predelayMs: 22, density: 0.62, erGain: 0.62,
+    tapsMs: [24.0, 48.0, 76.0, 108.0, 145.0],
+    dims: { l: 30.0, w: 30.0, h: 5.0 },
+    spaceType: 'outdoor', geometry: 'monolith',
+    provenance: 'Univ. of Salford 1:12 Study (Trevor Cox) · Mid RT60 0.64s · +4.3dB Vocal Ring',
+    seed: 709
+  },
+  {
+    name: 'Grand Canyon (Rim)',
+    rt60Low: 1.80, rt60Mid: 1.35, rt60High: 0.45,
+    predelayMs: 185, density: 0.26, erGain: 0.85,
+    tapsMs: [190.0, 440.0, 790.0, 1210.0, 1740.0],
+    dims: { l: 80.0, w: 60.0, h: 50.0 },
+    spaceType: 'outdoor', geometry: 'canyon',
+    provenance: 'Open-Air Limestone & Sandstone Cliffs · Discrete Specular Canyon Echoes',
     seed: 641
   }
 ];
@@ -438,7 +481,8 @@ export const AcousticDSP = (() => {
   }
 
   function synthesizeStereoRoomIR(preset, sampleRate = 48000, seedOffset = 0) {
-    const maxSec = Math.min(4.5, Math.max(0.8, preset.rt60Low * 1.15));
+    const maxTapSec = Math.max(...(preset.tapsMs || [0])) / 1000 + 0.45;
+    const maxSec = Math.min(4.5, Math.max(0.8, preset.rt60Low * 1.15, maxTapSec));
     const len = Math.floor(sampleRate * maxSec);
     const left = new Float32Array(len);
     const right = new Float32Array(len);
@@ -452,14 +496,26 @@ export const AcousticDSP = (() => {
       return Number(state >> 33n) / 2147483648.0 * 2.0 - 1.0;
     };
 
-    // Stereo early reflections with natural interaural timing offsets
+    // Stereo early reflections & discrete distant cliff/stone echoes
     const pre = Math.floor(preset.predelayMs * 0.001 * sampleRate);
     (preset.tapsMs || []).forEach((ms, idx) => {
       const lIdx = Math.floor(ms * 0.001 * sampleRate);
-      const rIdx = lIdx + Math.floor(((idx % 2 === 0 ? 1 : -1) * 0.65) * 0.001 * sampleRate);
+      const rIdx = lIdx + Math.floor(((idx % 2 === 0 ? 1 : -1) * 0.85) * 0.001 * sampleRate);
       const amp = (preset.erGain / Math.pow(idx + 1, 0.72)) * (idx % 2 === 0 ? 1 : -0.88);
-      if (lIdx > 0 && lIdx < len) left[lIdx] += amp;
-      if (rIdx > 0 && rIdx < len) right[rIdx] += amp * 0.94;
+      if (ms > 120) {
+        // Air-darkened scattered reflection packet for distant canyons/monoliths
+        const spread = Math.floor(0.016 * sampleRate);
+        let lp = 0;
+        for (let k = 0; k < spread && lIdx + k < len; k++) {
+          const env = Math.exp(-k / (spread * 0.35)) * amp * 0.24;
+          lp = lp * 0.72 + nextUnit() * 0.28;
+          if (lIdx + k > 0) left[lIdx + k] += lp * env;
+          if (rIdx + k > 0 && rIdx + k < len) right[rIdx + k] += lp * env * 0.92;
+        }
+      } else {
+        if (lIdx > 0 && lIdx < len) left[lIdx] += amp;
+        if (rIdx > 0 && rIdx < len) right[rIdx] += amp * 0.94;
+      }
     });
 
     // Dual-band stereo diffuse tail (low-end stone warmth outlasts high-frequency air-damped shimmer)

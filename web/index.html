@@ -10,21 +10,34 @@
   <div id="splash-overlay" class="splash-overlay">
     <canvas id="splash-canvas" class="splash-canvas"></canvas>
     <div class="splash-content">
-      <div class="splash-badge">ARCHITECTURAL ACOUSTICS · 2035</div>
+      <svg class="brand-logo splash-logo" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <rect x="6" y="6" width="52" height="52" stroke="#d9913b" stroke-width="1.5" />
+        <path d="M16 48 V26 C16 17 48 17 48 26 V48" stroke="#f2ece1" stroke-width="1.5" />
+        <circle cx="32" cy="31" r="9" stroke="#e8b04b" stroke-width="1.5" />
+        <circle cx="32" cy="31" r="2.5" fill="#5da889" />
+      </svg>
+      <div class="splash-badge">SOUND PHOTOGRAPHY · ARCHITECTURAL ACOUSTICS</div>
       <h1 class="splash-title">ReverbRooms</h1>
-      <p class="splash-sub">Capture real spaces, map 3D standing waves, and tune muddy room resonances live.</p>
-      <button id="btn-enter-studio" class="btn btn-cyan splash-btn">Enter Acoustic Studio →</button>
+      <p class="splash-sub">Sample any real space — from Stonehenge to your living room — stream voice or audio inside it, and watch your real wavefronts travel in 3D.</p>
+      <button id="btn-enter-studio" class="btn btn-cyan splash-btn">Enter Studio →</button>
     </div>
   </div>
 
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="dot"></span>
+        <svg class="brand-logo" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="6" y="6" width="52" height="52" stroke="#d9913b" stroke-width="2" />
+          <path d="M16 48 V26 C16 17 48 17 48 26 V48" stroke="#f2ece1" stroke-width="2" />
+          <circle cx="32" cy="31" r="8" stroke="#e8b04b" stroke-width="2" />
+        </svg>
         <h1>ReverbRooms</h1>
-        <span class="badge">PC Studio</span>
+        <span id="platform-badge" class="badge">Studio</span>
       </div>
-      <div id="active-room-pill" class="room-pill">Warm Vocal Studio</div>
+      <div class="topbar-right">
+        <button id="btn-toggle-guide" class="hud-btn" title="Quick instructions">? Guide</button>
+        <div id="active-room-pill" class="room-pill">Warm Vocal Studio</div>
+      </div>
     </header>
 
     <main class="content">
@@ -189,14 +202,20 @@
         </div>
       </section>
 
-      <!-- TAB 3: LIVE ROOM -->
+      <!-- TAB 3: PLAY SPACE -->
       <section id="tab-live" class="tab-panel active">
+        <div id="quick-guide-card" class="guide-box">
+          <strong>Quick Start (2 Ways to Use):</strong>
+          <span><b>Play in a Space:</b> 1) Pick a site below · 2) Tap <b>Hold to Speak</b> (or <b>Voice / Chord</b>) — your real soundwaves travel &amp; bounce in 3D · 3) Drag the green <b>You</b> dot or switch <b>Seat A / B</b>.</span>
+          <span><b>Record Your Own Space:</b> Open the <b>Capture</b> tab, follow the 3-step placement diagram (with Bluetooth speaker or Clapperboard outdoors), then tap <b>Save Room</b>.</span>
+        </div>
         <div class="card holo-card">
           <div class="card-head">
-            <h2 class="cyan">3D Acoustic Field · STFT Spectrogram &amp; Wave Interference</h2>
+            <h2 class="cyan">3D Wavefront Field · Space Architecture</h2>
             <span id="live-room-name" class="pill-badge">Warm Vocal Studio</span>
           </div>
           <div id="quick-room-chips" class="chip-row"></div>
+          <div id="space-provenance" class="provenance-line">Treated Tracking Room · Dry 0.34s Decay</div>
           <div class="dims-bar">
             <span class="label-sm">Room (m):</span>
             <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
@@ -354,10 +373,10 @@
     </main>
 
     <nav class="tabbar">
-      <button class="tab-btn" data-tab="capture">Capture</button>
-      <button class="tab-btn" data-tab="dynamics">Dynamics</button>
-      <button class="tab-btn active" data-tab="live">Live Room</button>
-      <button class="tab-btn" data-tab="rooms">Rooms</button>
+      <button class="tab-btn active" data-tab="live">1. Play Space</button>
+      <button class="tab-btn" data-tab="capture">2. Capture</button>
+      <button class="tab-btn" data-tab="dynamics">3. Analysis</button>
+      <button class="tab-btn" data-tab="rooms">4. Library</button>
     </nav>
   </div>
 

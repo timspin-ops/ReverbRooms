@@ -75,6 +75,9 @@ let masterBus = null;
 let outAnalyser = null;
 let outFreqBins = null;
 let outWaveBins = null;
+let dryAnalyser = null;
+let dryFreqBins = null;
+let dryWaveBins = null;
 
 let activeFileSource = null;
 let liveMicStream = null;
@@ -228,6 +231,8 @@ function buildDemoRooms() {
       name: preset.name,
       sampleRate: sr,
       spaceType: preset.spaceType || 'indoor',
+      geometry: preset.geometry || (preset.spaceType === 'outdoor' ? 'canyon' : 'room'),
+      provenance: preset.provenance || '',
       dims: preset.dims ? { ...preset.dims } : { l: 4.8, w: 3.6, h: 2.6 },
       speakerX: 0.5, speakerY: 0.18,
       seatAX: 0.5, seatAY: 0.18,
@@ -274,37 +279,41 @@ function loadStore() {
     }
     const parsed = JSON.parse(raw);
     const demoByName = Object.fromEntries(demos.map((d) => [d.name, d]));
-    const restored = (parsed.rooms || []).map((r) => {
-      if (r.isDemo && demoByName[r.name]) {
+    const restored = (parsed.rooms || [])
+      .filter((r) => !r.isDemo || Boolean(demoByName[r.name]))
+      .map((r) => {
+        if (r.isDemo && demoByName[r.name]) {
+          return {
+            ...demoByName[r.name],
+            id: r.id,
+            dims: r.dims || demoByName[r.name].dims,
+            listenerX: r.listenerX ?? 0.5,
+            listenerY: r.listenerY ?? 0.58
+          };
+        }
         return {
-          ...demoByName[r.name],
-          id: r.id,
-          dims: r.dims || demoByName[r.name].dims,
-          listenerX: r.listenerX ?? 0.5,
-          listenerY: r.listenerY ?? 0.58
+          ...r,
+          spaceType: r.spaceType || 'indoor',
+          geometry: r.geometry || (r.spaceType === 'outdoor' ? 'canyon' : 'room'),
+          provenance: r.provenance || `${r.acousticTag || 'Captured'} · User Acoustic Profile`,
+          seatAX: r.seatAX ?? r.speakerX ?? 0.5,
+          seatAY: r.seatAY ?? r.speakerY ?? 0.18,
+          seatBX: r.seatBX ?? 0.78,
+          seatBY: r.seatBY ?? 0.82,
+          dims: r.dims || { l: 4.5, w: 3.6, h: 2.6 },
+          positions: (r.positions || []).map((p) => ({
+            ...p,
+            irLeft: p.irLeft ? new Float32Array(p.irLeft) : undefined,
+            irRight: p.irRight ? new Float32Array(p.irRight) : undefined
+          }))
         };
-      }
-      return {
-        ...r,
-        spaceType: r.spaceType || 'indoor',
-        seatAX: r.seatAX ?? r.speakerX ?? 0.5,
-        seatAY: r.seatAY ?? r.speakerY ?? 0.18,
-        seatBX: r.seatBX ?? 0.78,
-        seatBY: r.seatBY ?? 0.82,
-        dims: r.dims || { l: 4.5, w: 3.6, h: 2.6 },
-        positions: (r.positions || []).map((p) => ({
-          ...p,
-          irLeft: p.irLeft ? new Float32Array(p.irLeft) : undefined,
-          irRight: p.irRight ? new Float32Array(p.irRight) : undefined
-        }))
-      };
-    });
+      });
     // Ensure any newly added presets appear
     for (const d of demos) {
       if (!restored.some((r) => r.name === d.name)) restored.push(d);
     }
     state.rooms = restored;
-    state.selectedRoomId = parsed.selectedRoomId || restored[0]?.id;
+    state.selectedRoomId = restored.some((r) => r.id === parsed.selectedRoomId) ? parsed.selectedRoomId : restored[0]?.id;
     state.calibration = parsed.calibration || null;
   } catch {
     const demos = buildDemoRooms();
@@ -326,6 +335,12 @@ async function ensureAudioGraph() {
     outFreqBins = new Uint8Array(outAnalyser.frequencyBinCount);
     outWaveBins = new Uint8Array(outAnalyser.fftSize);
 
+    dryAnalyser = audioCtx.createAnalyser();
+    dryAnalyser.fftSize = 512;
+    dryFreqBins = new Uint8Array(dryAnalyser.frequencyBinCount);
+    dryWaveBins = new Uint8Array(dryAnalyser.fftSize);
+
+    masterBus.connect(dryAnalyser);
     masterBus.connect(dryGain);
     masterBus.connect(convolverNode);
     convolverNode.connect(wetGain);
@@ -1082,6 +1097,12 @@ function renderUI() {
   const roomName = room ? room.name : 'No Room';
   el('active-room-pill').textContent = roomName;
   el('live-room-name').textContent = roomName;
+  if (el('platform-badge')) {
+    el('platform-badge').textContent = window.webkit?.messageHandlers?.shareWav ? 'iOS Studio' : 'PC Studio';
+  }
+  if (el('space-provenance')) {
+    el('space-provenance').textContent = room?.provenance || `${room?.acousticTag || 'Space'} · Captured Acoustic Profile`;
+  }
   el('orb-title').textContent = state.countdownRemaining > 0
     ? `${state.countdownRemaining}`
     : (state.isRecording ? `${Math.round(state.captureProgress * 100)}%` : roomName);
@@ -1346,6 +1367,11 @@ function bindEvents() {
   };
   el('btn-enter-studio').onclick = dismissSplash;
   setTimeout(dismissSplash, 2600);
+  if (el('btn-toggle-guide')) {
+    el('btn-toggle-guide').onclick = () => {
+      el('quick-guide-card')?.classList.toggle('hidden');
+    };
+  }
 
   el('sl-res-freq').oninput = (e) => { updateResonanceFrequency(parseFloat(e.target.value)); renderUI(); };
   el('res-sine').onclick = () => {
@@ -1751,21 +1777,52 @@ function startAnimationLoop() {
       const room = getSelectedRoom();
       const activeOut = state.isPlayingAudio || state.outputLevel > 0.01;
       if (room && floorplan3D) floorplan3D.render(room, activeOut, state.outputLevel, t);
-      el('live-state-pill').textContent = activeOut ? 'Active Reverb Tail' : 'Idle';
+      el('live-state-pill').textContent = activeOut ? 'Propagating Wavefront' : 'Idle';
       drawLiveOutputMeter(el('live-output-canvas'), outFreqBins ? Array.from(outFreqBins).slice(0, 48) : null, outWaveBins, activeOut, t);
 
       if (holoEngine) {
-        let bass = 0, mid = 0, high = 0;
+        let dryRms = 0, signedWave = 0, bass = 0, high = 0, mid = 0, modeExcite = 0;
+        if (dryAnalyser && dryWaveBins && dryFreqBins && audioCtx) {
+          dryAnalyser.getByteTimeDomainData(dryWaveBins);
+          dryAnalyser.getByteFrequencyData(dryFreqBins);
+          let sumSq = 0;
+          let peakSigned = 0;
+          for (let i = 0; i < dryWaveBins.length; i++) {
+            const v = (dryWaveBins[i] - 128) / 128;
+            sumSq += v * v;
+            if (Math.abs(v) > Math.abs(peakSigned)) peakSigned = v;
+          }
+          dryRms = Math.sqrt(sumSq / dryWaveBins.length);
+          signedWave = peakSigned;
+          for (let i = 0; i < 6; i++) bass += dryFreqBins[i];
+          for (let i = 6; i < 24; i++) mid += dryFreqBins[i];
+          for (let i = 24; i < 72; i++) high += dryFreqBins[i];
+          bass /= 6 * 255; mid /= 18 * 255; high /= 48 * 255;
+
+          if (state.detectedModes.length && dryRms > 0.008) {
+            const binHz = audioCtx.sampleRate / 512;
+            let hitMax = 0;
+            for (const m of state.detectedModes) {
+              const k = Math.max(1, Math.min(dryFreqBins.length - 1, Math.round(m.freq / binHz)));
+              hitMax = Math.max(hitMax, dryFreqBins[k] / 255);
+            }
+            modeExcite = hitMax;
+          }
+        }
+
+        const anyRms = Math.max(dryRms, state.outputLevel * 0.65);
+        if (anyRms > 0.004 || activeOut) {
+          holoEngine.pushAudioFrame(dryRms * 2.6 + state.outputLevel * 0.5, signedWave * 1.4, bass, high, modeExcite);
+        } else {
+          holoEngine.pushAudioFrame(0, 0, 0, 0, 0);
+        }
+
         if (outFreqBins && activeOut) {
-          for (let i = 0; i < 6; i++) bass += outFreqBins[i];
-          for (let i = 6; i < 24; i++) mid += outFreqBins[i];
-          for (let i = 24; i < 64; i++) high += outFreqBins[i];
-          bass /= 6 * 255; mid /= 18 * 255; high /= 40 * 255;
           holoEngine.pushLiveSpectrum(outFreqBins);
         } else {
           holoEngine.pushLiveSpectrum(null);
         }
-        holoEngine.updateAudio(bass, mid, high, state.outputLevel * 2.2);
+        holoEngine.updateAudio(bass, mid, high, anyRms * 2.4);
         holoEngine.render(t);
       }
     }

@@ -1,10 +1,10 @@
 const THEME = {
-  bg: '#0a0d17',
-  card: '#141929',
-  cyan: '#26e0f5',
-  violet: '#9e61fa',
-  amber: '#faad38',
-  mint: '#33eba3'
+  bg: '#0d0c0a',
+  card: '#161411',
+  cyan: '#d9913b',
+  violet: '#c94b2d',
+  amber: '#e8b04b',
+  mint: '#5da889'
 };
 
 function setupCanvas(canvas) {
@@ -900,66 +900,71 @@ export function drawPlacementGuide(canvas, mode = 'Center', rigMode = 'pc', anch
 
 export function drawArchitecturalSplash(canvas, t = 0) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const cx = w * 0.5, cy = h * 0.56;
-  const rBase = Math.min(w, h) * 0.34;
+  const cx = w * 0.5, cy = h * 0.52;
+  const rBase = Math.min(w, h) * 0.36;
 
-  const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, rBase * 1.9);
-  bg.addColorStop(0, 'rgba(38, 224, 245, 0.20)');
-  bg.addColorStop(0.5, 'rgba(158, 97, 250, 0.12)');
-  bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  // Warm obsidian backdrop glow (Acoustic Brass & Terracotta, zero AI blue)
+  const bg = ctx.createRadialGradient(cx, cy, 12, cx, cy, rBase * 2.1);
+  bg.addColorStop(0, 'rgba(217, 145, 59, 0.19)');
+  bg.addColorStop(0.55, 'rgba(201, 75, 45, 0.08)');
+  bg.addColorStop(1, 'rgba(13, 12, 10, 0)');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = 'rgba(38, 224, 245, 0.14)';
+  // Subtle architectural drafting radial grid & perspective horizon
+  ctx.strokeStyle = 'rgba(232, 176, 75, 0.11)';
   ctx.lineWidth = 1;
-  for (let i = -6; i <= 6; i++) {
+  for (let i = -7; i <= 7; i++) {
     ctx.beginPath();
-    ctx.moveTo(cx + i * 24, cy + rBase * 0.55);
-    ctx.lineTo(cx + i * 76, h);
+    ctx.moveTo(cx + i * 26, cy + rBase * 0.58);
+    ctx.lineTo(cx + i * 86, h);
     ctx.stroke();
   }
   for (let r = 0; r < 5; r++) {
-    const y = cy + rBase * 0.55 + (r / 4) * (h - (cy + rBase * 0.55));
+    const y = cy + rBase * 0.58 + (r / 4) * (h - (cy + rBase * 0.58));
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
   }
 
   ctx.save();
-  ctx.lineWidth = 1.6;
+  // Monumental stone archways + acoustic brass oculus
+  ctx.lineWidth = 1.4;
   for (let k = 0; k < 3; k++) {
     const s = 1 - k * 0.22;
-    const archW = rBase * 1.2 * s;
-    const archH = rBase * 1.45 * s;
+    const archW = rBase * 1.18 * s;
+    const archH = rBase * 1.42 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - archW, cy + rBase * 0.55);
-    ctx.lineTo(cx - archW, cy - archH * 0.25);
-    ctx.quadraticCurveTo(cx - archW * 0.75, cy - archH * 0.92, cx, cy - archH);
-    ctx.quadraticCurveTo(cx + archW * 0.75, cy - archH * 0.92, cx + archW, cy - archH * 0.25);
-    ctx.lineTo(cx + archW, cy + rBase * 0.55);
-    ctx.strokeStyle = k === 0 ? 'rgba(38,224,245,0.52)' : (k === 1 ? 'rgba(158,97,250,0.45)' : 'rgba(51,235,163,0.40)');
+    ctx.moveTo(cx - archW, cy + rBase * 0.58);
+    ctx.lineTo(cx - archW, cy - archH * 0.22);
+    ctx.quadraticCurveTo(cx - archW * 0.72, cy - archH * 0.94, cx, cy - archH);
+    ctx.quadraticCurveTo(cx + archW * 0.72, cy - archH * 0.94, cx + archW, cy - archH * 0.22);
+    ctx.lineTo(cx + archW, cy + rBase * 0.58);
+    ctx.strokeStyle = k === 0 ? 'rgba(217,145,59,0.52)' : (k === 1 ? 'rgba(201,75,45,0.42)' : 'rgba(93,168,137,0.42)');
     ctx.stroke();
   }
 
+  // Acoustic photography Chladni / aperture rings
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 4; i++) {
-    const p = (t * 0.55 + i / 4) % 1;
+    const p = (t * 0.42 + i / 4) % 1;
     const rad = p * rBase * 1.45;
     ctx.beginPath();
-    ctx.arc(cx, cy - rBase * 0.18, rad, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(38, 224, 245, ${(1 - p) * 0.55})`;
-    ctx.lineWidth = 2;
+    ctx.arc(cx, cy - rBase * 0.14, rad, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(232, 176, 75, ${(1 - p) * 0.48})`;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
   }
 
+  // Harmonic pressure ribbon
   ctx.beginPath();
-  for (let i = 0; i <= 80; i++) {
-    const frac = i / 80;
-    const x = cx - rBase * 1.15 + frac * rBase * 2.3;
+  for (let i = 0; i <= 96; i++) {
+    const frac = i / 96;
+    const x = cx - rBase * 1.2 + frac * rBase * 2.4;
     const env = Math.sin(frac * Math.PI);
-    const y = (cy - rBase * 0.18) + Math.sin(frac * 18 - t * 5) * env * 22;
+    const y = (cy - rBase * 0.14) + (Math.sin(frac * 20 - t * 3.8) * 0.7 + Math.sin(frac * 42 + t * 2.1) * 0.3) * env * 20;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.strokeStyle = THEME.mint;
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.0;
   ctx.stroke();
   ctx.restore();
 }
