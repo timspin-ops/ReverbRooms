@@ -96,6 +96,8 @@ jobs:
               MARKETING_VERSION="$TAG_VERSION"
             fi
           fi
+          BUILD_NUMBER="$(date -u +%Y%m%d%H%M)"
+          echo "Archiving version $MARKETING_VERSION ($BUILD_NUMBER)"
           xcodebuild archive \
             -project ReverbRooms.xcodeproj \
             -scheme ReverbRooms \
@@ -109,7 +111,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             MARKETING_VERSION="$MARKETING_VERSION" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
       - name: Export and upload to App Store Connect (TestFlight)
         run: |
