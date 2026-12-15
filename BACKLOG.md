@@ -20,3 +20,20 @@ Walk around the room while the phone measures and generate a heatmap showing:
 - Reflection hotspots
 
 Ideal for tuning home studios.
+
+## 4. "Best Listening Chair"
+Expanded speaker and room optimization — tell the user:
+- Best couch position
+- Best desk location
+- Best subwoofer position
+- Problem areas
+
+Help listeners avoid sitting in the worst acoustic spot in the room.
+
+## 5. Walkable Acoustic AR
+Scan the room with LiDAR, put on headphones, and as you physically walk around the room the sound changes in real time according to your position by combining:
+- Room model
+- Head tracking
+- Position tracking
+
+Hear real bass nodes and nulls as you walk through them.
