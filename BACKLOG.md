@@ -37,3 +37,11 @@ Scan the room with LiDAR, put on headphones, and as you physically walk around t
 - Position tracking
 
 Hear real bass nodes and nulls as you walk through them.
+
+## 7. "What Does My Neighbor Hear?"
+Measure with the speaker in your room and the phone in an adjacent room to estimate:
+- Sound leakage
+- Privacy
+- Noise transmission
+
+Useful for apartments, home theaters, and music practice rooms.
