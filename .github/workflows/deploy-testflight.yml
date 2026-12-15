@@ -11,13 +11,23 @@ on:
         description: "Bundle Identifier (defaults to APP_BUNDLE_ID or com.reverbrooms.app)"
         required: false
         default: ""
+      runner:
+        description: "GitHub macOS Runner (switch if arm64 queue has capacity errors)"
+        required: false
+        default: "macos-latest"
+        type: choice
+        options:
+          - macos-latest
+          - macos-15-intel
+          - macos-15
+          - macos-26
   push:
     tags:
       - "v*"
 
 jobs:
   deploy:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,6 +37,10 @@ jobs:
 
       - name: Generate Xcode project
         run: |
+          BEST_XCODE="$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app /Applications/Xcode.app 2>/dev/null | head -n 1 || true)"
+          if [ -n "$BEST_XCODE" ]; then
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer" || true
+          fi
           xcodebuild -version
           xcodegen generate
 

@@ -219,47 +219,57 @@ function syncStandingModeOverlay(room = getSelectedRoom()) {
   }
 }
 
+function ensureRoomHydrated(room) {
+  if (!room || !room.isDemo || (room.positions && room.positions.length) || !room._preset) return;
+  const sr = room.sampleRate || 48000;
+  const preset = room._preset;
+  const center = AcousticDSP.synthesizeStereoRoomIR(preset, sr, 0);
+  const corner = AcousticDSP.synthesizeStereoRoomIR(preset, sr, 19);
+  const cA = AcousticDSP.analyze(center.left, sr);
+  const kA = AcousticDSP.analyze(corner.left, sr);
+  room.acousticTag = cA.acousticTag;
+  room.positions = [
+    { name: 'Center', x: 0.5, y: 0.58, irLeft: center.left, irRight: center.right, ...cA },
+    { name: 'Corner', x: 0.82, y: 0.80, irLeft: corner.left, irRight: corner.right, ...kA }
+  ];
+}
+
 function buildDemoRooms() {
   const sr = 48000;
-  return ROOM_PRESETS.map((preset) => {
-    const center = AcousticDSP.synthesizeStereoRoomIR(preset, sr, 0);
-    const corner = AcousticDSP.synthesizeStereoRoomIR(preset, sr, 19);
-    const cA = AcousticDSP.analyze(center.left, sr);
-    const kA = AcousticDSP.analyze(corner.left, sr);
-    return {
-      id: uid(),
-      name: preset.name,
-      sampleRate: sr,
-      spaceType: preset.spaceType || 'indoor',
-      geometry: preset.geometry || (preset.spaceType === 'outdoor' ? 'canyon' : 'room'),
-      provenance: preset.provenance || '',
-      dims: preset.dims ? { ...preset.dims } : { l: 4.8, w: 3.6, h: 2.6 },
-      speakerX: 0.5, speakerY: 0.18,
-      seatAX: 0.5, seatAY: 0.18,
-      seatBX: 0.78, seatBY: 0.82,
-      listenerX: 0.5, listenerY: 0.58,
-      roomToneSamples: null,
-      acousticTag: cA.acousticTag,
-      isDemo: true,
-      positions: [
-        { name: 'Center', x: 0.5, y: 0.58, irLeft: center.left, irRight: center.right, ...cA },
-        { name: 'Corner', x: 0.82, y: 0.80, irLeft: corner.left, irRight: corner.right, ...kA }
-      ]
-    };
-  });
+  return ROOM_PRESETS.map((preset) => ({
+    id: uid(),
+    name: preset.name,
+    sampleRate: sr,
+    spaceType: preset.spaceType || 'indoor',
+    geometry: preset.geometry || (preset.spaceType === 'outdoor' ? 'canyon' : 'room'),
+    provenance: preset.provenance || '',
+    dims: preset.dims ? { ...preset.dims } : { l: 4.8, w: 3.6, h: 2.6 },
+    speakerX: 0.5, speakerY: 0.18,
+    seatAX: 0.5, seatAY: 0.18,
+    seatBX: 0.78, seatBY: 0.82,
+    listenerX: 0.5, listenerY: 0.58,
+    roomToneSamples: null,
+    acousticTag: preset.rt60Mid > 2.2 ? 'Lush Space' : (preset.rt60Mid > 0.9 ? 'Lively Space' : 'Controlled'),
+    isDemo: true,
+    _preset: preset,
+    positions: []
+  }));
 }
 
 function saveStore() {
   try {
-    const compactRooms = state.rooms.map((r) => ({
-      ...r,
-      positions: r.isDemo ? [] : r.positions.map((p) => ({
-        ...p,
-        irSamples: (p.irSamples || []).slice(0, 52000),
-        irLeft: p.irLeft ? Array.from(p.irLeft.slice(0, 52000)) : undefined,
-        irRight: p.irRight ? Array.from(p.irRight.slice(0, 52000)) : undefined
-      }))
-    }));
+    const compactRooms = state.rooms.map((r) => {
+      const { _preset, ...rest } = r;
+      return {
+        ...rest,
+        positions: r.isDemo ? [] : r.positions.map((p) => ({
+          ...p,
+          irSamples: (p.irSamples || []).slice(0, 52000),
+          irLeft: p.irLeft ? Array.from(p.irLeft.slice(0, 52000)) : undefined,
+          irRight: p.irRight ? Array.from(p.irRight.slice(0, 52000)) : undefined
+        }))
+      };
+    });
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       rooms: compactRooms,
       selectedRoomId: state.selectedRoomId,
@@ -409,6 +419,7 @@ function syncRoomTonePlayback(room = getSelectedRoom()) {
 
 function syncConvolverIR() {
   const room = getSelectedRoom();
+  ensureRoomHydrated(room);
   if (!room || !room.positions.length) {
     // Clear stale reverb from previous room immediately!
     if (audioCtx && convolverNode) {
@@ -1094,6 +1105,7 @@ function createNewRoom(customName = '', initialPositions = []) {
 
 function renderUI() {
   const room = getSelectedRoom();
+  ensureRoomHydrated(room);
   const roomName = room ? room.name : 'No Room';
   el('active-room-pill').textContent = roomName;
   el('live-room-name').textContent = roomName;
@@ -1289,7 +1301,7 @@ function renderUI() {
     const avgRT = room.positions?.length
       ? (room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length).toFixed(2)
       : '0.00';
-    el('holo-telemetry').textContent = `72×64 STFT · 96×96 WAVE · RT60 ${avgRT}s`;
+    el('holo-telemetry').textContent = `72×64 STFT · 48×48 WAVE · RT60 ${avgRT}s`;
 
     const dims = getRoomDims(room);
     if (el('dim-l') && document.activeElement !== el('dim-l')) el('dim-l').value = dims.l.toFixed(1);
