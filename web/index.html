@@ -10,15 +10,43 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <h1>ReverbRooms</h1>
+        <svg class="brand-wave" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect x="2" y="10" width="3" height="8" rx="1.5" fill="#2aa8ff" />
+          <rect x="7" y="6" width="3" height="16" rx="1.5" fill="#2aa8ff" />
+          <rect x="12.5" y="3" width="3" height="22" rx="1.5" fill="#7cd2ff" />
+          <rect x="18" y="6" width="3" height="16" rx="1.5" fill="#2aa8ff" />
+          <rect x="23" y="10" width="3" height="8" rx="1.5" fill="#2aa8ff" />
+        </svg>
+        <div>
+          <h1>ReverbRooms</h1>
+          <span class="brand-sub">Analyze · Model · Play</span>
+        </div>
       </div>
       <div class="topbar-right">
+        <button id="active-room-pill" class="room-pill" title="Spaces">Spaces</button>
+        <button id="btn-top-export" class="btn-ghost" title="Export .WAV IR">Export</button>
         <button id="btn-toggle-guide" class="btn-ghost">Help</button>
-        <button id="active-room-pill" class="room-pill" title="Choose space">Warm Vocal Studio</button>
       </div>
     </header>
 
     <main class="content">
+      <div class="stepper" role="navigation" aria-label="Workflow steps">
+        <button class="step-card" data-step="capture">
+          <span class="step-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></span>
+          <span><span class="step-title">1 Analyze</span><span class="step-sub">Capture response</span></span>
+        </button>
+        <span class="step-arrow" aria-hidden="true">→</span>
+        <button class="step-card" data-step="analysis">
+          <span class="step-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></span>
+          <span><span class="step-title">2 Model</span><span class="step-sub">Inspect room</span></span>
+        </button>
+        <span class="step-arrow" aria-hidden="true">→</span>
+        <button class="step-card" data-step="live">
+          <span class="step-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></span>
+          <span><span class="step-title">3 Play</span><span class="step-sub">Stream in space</span></span>
+        </button>
+      </div>
+
       <div id="contextual-guide" class="guide-box hidden">
         <div class="guide-head">
           <strong>Quick Guide</strong>
@@ -29,25 +57,27 @@
 
       <!-- SCREEN 1: HOME (Choose or Record) -->
       <section id="tab-spaces" class="tab-panel active">
-        <div class="card">
-          <h2>Play in a Space</h2>
-          <p class="muted-sm">Choose a space, then stream your voice or audio inside it.</p>
-          <select id="space-select" class="select-input space-select-lg" aria-label="Choose acoustic space"></select>
-          <div class="summary-row">
-            <span id="space-summary-desc" class="muted-xs">Treated Tracking Room</span>
-            <span id="space-summary-badge" class="badge-flat">0.34s RT60</span>
+        <div class="bento-2">
+          <div class="card">
+            <h2>Play in a Space</h2>
+            <p class="muted-sm">Choose a space, then stream your voice or audio inside it.</p>
+            <select id="space-select" class="select-input space-select-lg" aria-label="Choose acoustic space"></select>
+            <div class="summary-row">
+              <span id="space-summary-desc" class="muted-xs">Treated Tracking Room</span>
+              <span id="space-summary-badge" class="badge-flat">0.34s RT60</span>
+            </div>
+            <button id="btn-go-play" class="btn btn-primary">Play in This Space</button>
+            <div class="io-row">
+              <button id="btn-go-analysis" class="btn-soft">View Analysis</button>
+              <button id="btn-delete-selected-space" class="btn-soft link-btn danger hidden">Delete Space</button>
+            </div>
           </div>
-          <button id="btn-go-play" class="btn btn-primary">Play in This Space</button>
-          <div class="io-row">
-            <button id="btn-go-analysis" class="btn-soft">View Analysis</button>
-            <button id="btn-delete-selected-space" class="btn-soft link-btn danger hidden">Delete Space</button>
-          </div>
-        </div>
 
-        <div class="card">
-          <h2>Record Your Own Space</h2>
-          <p class="muted-sm">Sample your room or outdoor space with your microphone and save its sound.</p>
-          <button id="btn-go-capture" class="btn btn-secondary">Record a New Space</button>
+          <div class="card">
+            <h2>Record Your Own Space</h2>
+            <p class="muted-sm">Sample your room or outdoor site with your mic and save its reverb model forever.</p>
+            <button id="btn-go-capture" class="btn btn-secondary">Record a New Space</button>
+          </div>
         </div>
 
         <details class="drawer">
@@ -66,69 +96,77 @@
         </details>
       </section>
 
-      <!-- SCREEN 2: LIVE PLAY & STREAM -->
+      <!-- SCREEN 2: PLAY IN THIS ROOM (Bento Mockup Layout) -->
       <section id="tab-live" class="tab-panel">
-        <div class="live-space-bar">
-          <select id="live-space-select" class="select-input" aria-label="Active space"></select>
-          <span id="live-room-rt" class="badge-flat">0.34s RT60</span>
-        </div>
+        <div class="bento-2">
+          <div class="card">
+            <div class="card-head">
+              <h2>Selected Space</h2>
+              <span id="live-room-rt" class="badge-flat">0.34s RT60</span>
+            </div>
+            <select id="live-space-select" class="select-input" aria-label="Active space"></select>
+            <div class="kpi-grid three">
+              <div class="kpi"><span class="muted-xs">RT60</span><strong id="live-room-rt-stat">0.34s</strong></div>
+              <div class="kpi"><span class="muted-xs">Size</span><strong id="live-room-size">3.6x3.0x2.5m</strong></div>
+              <div class="kpi"><span class="muted-xs">Character</span><strong id="live-room-char">Controlled</strong></div>
+            </div>
+            <div class="chip-row">
+              <button id="ov-standing" class="chip">Standing Waves</button>
+              <button id="ov-resonance" class="chip">Resonances</button>
+            </div>
+            <div id="standing-quick-bar" class="mode-bar hidden">
+              <span class="label-sm">Modes</span>
+              <div id="standing-quick-modes" class="chip-row"></div>
+              <button id="btn-quick-tone" class="btn-soft">Play Tone</button>
+              <div id="quick-tone-hint" class="muted-xs" style="width:100%;">Select a room frequency and press Play Tone to see modes oscillate in 3D.</div>
+            </div>
+          </div>
 
-        <div class="card">
-          <div class="holo-stage">
-            <canvas id="holo-canvas" class="holo-canvas"></canvas>
-            <div class="holo-hud-top">
-              <span id="holo-telemetry" class="hud-chip">32x32 WAVE · RT60 0.34s</span>
-              <div class="hud-actions">
-                <button id="btn-pause-3d" class="hud-btn">Pause 3D</button>
-                <button id="layer-orbit" class="hud-btn selected">Orbit</button>
-                <button id="btn-holo-reset" class="hud-btn">Reset</button>
+          <div class="card">
+            <div class="card-head">
+              <h2>Room Model</h2>
+              <div class="chip-row">
+                <button id="view-wave" class="chip selected">Waves</button>
+                <button id="view-spectro" class="chip">Spectrogram</button>
+                <button id="spec-live" class="chip selected hidden">Live</button>
+                <button id="spec-ir" class="chip hidden">IR</button>
               </div>
             </div>
-            <div id="holo-axis-caption" class="holo-hud-bottom">Drag to orbit 3D sound field</div>
-          </div>
-
-          <div class="chip-row">
-            <button id="view-wave" class="chip selected">Waves</button>
-            <button id="ov-standing" class="chip">Standing Waves</button>
-            <button id="ov-resonance" class="chip">Resonances</button>
-            <button id="view-spectro" class="chip">Spectrogram</button>
-            <button id="spec-live" class="chip selected hidden">Live Flow</button>
-            <button id="spec-ir" class="chip hidden">Room IR</button>
-          </div>
-
-          <div id="standing-quick-bar" class="mode-bar hidden">
-            <span class="label-sm">Modes</span>
-            <div id="standing-quick-modes" class="chip-row"></div>
-            <button id="btn-quick-tone" class="btn-soft">Play Tone</button>
-            <div id="quick-tone-hint" class="muted-xs" style="width:100%;">Select a room frequency and press Play Tone to see standing waves resonate in 3D.</div>
+            <div class="holo-stage">
+              <canvas id="holo-canvas" class="holo-canvas"></canvas>
+              <div class="holo-hud-top">
+                <span id="holo-telemetry" class="hud-chip">32x32 · 0.34s</span>
+                <div class="hud-actions">
+                  <button id="btn-pause-3d" class="hud-btn">Pause 3D</button>
+                  <button id="layer-orbit" class="hud-btn selected">Orbit</button>
+                  <button id="btn-holo-reset" class="hud-btn">Reset</button>
+                </div>
+              </div>
+              <div id="holo-axis-caption" class="holo-hud-bottom">Drag to orbit 3D room model</div>
+            </div>
           </div>
         </div>
 
         <div class="card">
-          <h2>Live Stream</h2>
-          <button id="btn-live-mic" class="btn btn-live">Start Live Stream</button>
-          <div class="mic-meter-row">
-            <div class="mic-meter-track"><div id="live-mic-meter-fill" class="mic-meter-fill"></div></div>
-            <span id="live-mic-status" class="muted-xs">Off</span>
+          <div class="card-head">
+            <h2>Play in This Room</h2>
+            <div class="chip-row">
+              <button id="mode-headphones" class="chip selected">Headphones</button>
+              <button id="mode-speakers" class="chip">Speakers</button>
+            </div>
           </div>
-          <div class="mode-row">
-            <button id="mode-headphones" class="chip selected">Headphones (Best)</button>
-            <button id="mode-speakers" class="chip">Speakers (Echo Cancel)</button>
+          <div class="play-hero-row">
+            <button id="btn-live-mic" class="btn-live-circle" title="Start or stop live mic stream">Live</button>
+            <div class="play-meter-wrap">
+              <div class="mic-meter-track"><div id="live-mic-meter-fill" class="mic-meter-fill"></div></div>
+              <span id="live-mic-status" class="muted-xs">Tap Live to stream mic through room</span>
+            </div>
+            <div class="bypass-group">
+              <button id="btn-room-on" class="chip selected">Room On (Modeled)</button>
+              <button id="btn-room-off" class="chip">Room Off (Dry)</button>
+            </div>
           </div>
           <div id="mic-mode-hint" class="muted-xs">Headphones mode sends clean audio with zero echo chopping.</div>
-
-          <div class="slider-row">
-            <span>Room Mix</span>
-            <input id="sl-wet" type="range" min="0" max="1" step="0.01" value="0.70" />
-            <span id="val-wet" class="mono">70%</span>
-          </div>
-          <div class="slider-row">
-            <span>Echo Length</span>
-            <input id="sl-decay" type="range" min="0.35" max="1.35" step="0.01" value="1.0" />
-            <span id="val-decay" class="mono">100%</span>
-          </div>
-
-          <div class="label-sm">Test Sounds (No Mic Needed)</div>
           <div class="audition-row">
             <button class="btn-soft" data-preset="Voice">Voice</button>
             <button class="btn-soft" data-preset="Chord">Chord</button>
@@ -144,61 +182,74 @@
           </div>
         </div>
 
-        <details id="live-pro-drawer" class="drawer">
-          <summary>Room Position &amp; Advanced</summary>
-          <div class="drawer-body">
-            <div class="card-head">
-              <span class="label-sm">Move Listener &amp; Two-Seat Staging</span>
-              <span id="live-state-pill" class="muted-xs">Idle</span>
-            </div>
-            <div class="dims-bar">
-              <span class="label-sm">Speaker</span>
-              <button id="seat-a" class="chip selected">Seat A</button>
-              <button id="seat-b" class="chip">Seat B</button>
-              <button id="btn-swap-seats" class="btn-ghost">Swap</button>
-            </div>
-            <canvas id="floorplan-canvas" class="floorplan-canvas"></canvas>
+        <div class="bento-2">
+          <div class="card">
+            <h2>Room Controls</h2>
             <div class="slider-row">
-              <span>Elevation</span>
-              <input id="sl-height" type="range" min="0.1" max="0.9" step="0.01" value="0.35" />
-              <span id="val-height" class="mono">35%</span>
+              <span>Room Mix</span>
+              <input id="sl-wet" type="range" min="0" max="1" step="0.01" value="0.70" />
+              <span id="val-wet" class="mono">70%</span>
             </div>
-            <canvas id="live-output-canvas" class="viz-canvas short"></canvas>
-
-            <div class="dims-bar">
-              <span class="label-sm">Room (m)</span>
-              <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
-              <label class="dim-field">W <input id="dim-w" type="number" min="1.5" max="80" step="0.1" value="3.0" /></label>
-              <label class="dim-field">H <input id="dim-h" type="number" min="1.8" max="60" step="0.1" value="2.5" /></label>
-              <span id="dim-modes-hint" class="muted-xs">Model peaks: —</span>
+            <div class="slider-row">
+              <span>Echo Length</span>
+              <input id="sl-decay" type="range" min="0.35" max="1.35" step="0.01" value="1.0" />
+              <span id="val-decay" class="mono">100%</span>
             </div>
-
             <div class="slider-row">
               <span>Wall Damping</span>
               <input id="sl-damp" type="range" min="0" max="0.95" step="0.01" value="0.18" />
               <span id="val-damp" class="mono">18%</span>
             </div>
-            <div class="slider-row">
-              <span>Stereo Width</span>
-              <input id="sl-width" type="range" min="0" max="1" step="0.01" value="0.82" />
-              <span id="val-width" class="mono">82%</span>
-            </div>
-            <div class="slider-row">
-              <span>Room Tone</span>
-              <input id="sl-roomtone" type="range" min="0" max="1" step="0.01" value="0.35" />
-              <span id="val-roomtone" class="mono">35%</span>
-            </div>
+          </div>
 
-            <button id="btn-record-take" class="btn btn-take">Record Live Take (Mixed + Wet Stem)</button>
-            <div id="take-export-bar" class="save-bar hidden">
-              <div id="take-status-label" class="muted-xs">Recorded take ready</div>
-              <div class="io-row">
-                <button id="btn-dl-mixed" class="btn-soft">Download Mixed (.wav)</button>
-                <button id="btn-dl-wet" class="btn-soft">Download Wet Stem (.wav)</button>
+          <details id="live-pro-drawer" class="drawer">
+            <summary>Position, Two-Seat &amp; Pro Audio</summary>
+            <div class="drawer-body">
+              <div class="card-head">
+                <span class="label-sm">Listener &amp; Two-Seat Staging</span>
+                <span id="live-state-pill" class="muted-xs">Idle</span>
+              </div>
+              <div class="dims-bar">
+                <span class="label-sm">Speaker</span>
+                <button id="seat-a" class="chip selected">Seat A</button>
+                <button id="seat-b" class="chip">Seat B</button>
+                <button id="btn-swap-seats" class="btn-ghost">Swap</button>
+              </div>
+              <canvas id="floorplan-canvas" class="floorplan-canvas"></canvas>
+              <div class="slider-row">
+                <span>Elevation</span>
+                <input id="sl-height" type="range" min="0.1" max="0.9" step="0.01" value="0.35" />
+                <span id="val-height" class="mono">35%</span>
+              </div>
+              <canvas id="live-output-canvas" class="viz-canvas short"></canvas>
+              <div class="dims-bar">
+                <span class="label-sm">Room (m)</span>
+                <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
+                <label class="dim-field">W <input id="dim-w" type="number" min="1.5" max="80" step="0.1" value="3.0" /></label>
+                <label class="dim-field">H <input id="dim-h" type="number" min="1.8" max="60" step="0.1" value="2.5" /></label>
+                <span id="dim-modes-hint" class="muted-xs">Model peaks: —</span>
+              </div>
+              <div class="slider-row">
+                <span>Stereo Width</span>
+                <input id="sl-width" type="range" min="0" max="1" step="0.01" value="0.82" />
+                <span id="val-width" class="mono">82%</span>
+              </div>
+              <div class="slider-row">
+                <span>Room Tone</span>
+                <input id="sl-roomtone" type="range" min="0" max="1" step="0.01" value="0.35" />
+                <span id="val-roomtone" class="mono">35%</span>
+              </div>
+              <button id="btn-record-take" class="btn btn-take">Record Live Take (Mixed + Wet Stem)</button>
+              <div id="take-export-bar" class="save-bar hidden">
+                <div id="take-status-label" class="muted-xs">Recorded take ready</div>
+                <div class="io-row">
+                  <button id="btn-dl-mixed" class="btn-soft">Download Mixed (.wav)</button>
+                  <button id="btn-dl-wet" class="btn-soft">Download Wet Stem (.wav)</button>
+                </div>
               </div>
             </div>
-          </div>
-        </details>
+          </details>
+        </div>
       </section>
 
       <!-- SCREEN 3: RECORD NEW SPACE -->
@@ -311,7 +362,7 @@
       <!-- SCREEN 4: ANALYSIS & EXPORT -->
       <section id="tab-analysis" class="tab-panel">
         <div class="card">
-          <h2>Acoustic Analysis &amp; Export</h2>
+          <h2>Room Analysis</h2>
           <select id="analysis-space-select" class="select-input" aria-label="Space to analyze"></select>
           <div class="kpi-grid six">
             <div class="kpi"><span class="muted-xs">RT60</span><strong id="kpi-rt60">—</strong></div>
@@ -365,14 +416,15 @@
           </div>
         </div>
 
-        <div class="card">
-          <h2>3D Spectral Decay Waterfall</h2>
-          <canvas id="waterfall-canvas" class="viz-canvas tall"></canvas>
-        </div>
-
-        <div class="card">
-          <h2>Energy-Time Curve &amp; Early Reflections</h2>
-          <canvas id="etc-canvas" class="viz-canvas"></canvas>
+        <div class="bento-2">
+          <div class="card">
+            <h2>3D Spectral Decay Waterfall</h2>
+            <canvas id="waterfall-canvas" class="viz-canvas tall"></canvas>
+          </div>
+          <div class="card">
+            <h2>Energy-Time Curve</h2>
+            <canvas id="etc-canvas" class="viz-canvas tall"></canvas>
+          </div>
         </div>
 
         <div class="card">
@@ -384,10 +436,22 @@
     </main>
 
     <nav class="tabbar">
-      <button class="tab-btn active" data-tab="spaces">Home</button>
-      <button class="tab-btn" data-tab="live">Play</button>
-      <button class="tab-btn" data-tab="capture">Record</button>
-      <button class="tab-btn" data-tab="analysis">Analysis</button>
+      <button class="tab-btn active" data-tab="spaces">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg>
+        Spaces
+      </button>
+      <button class="tab-btn" data-tab="live">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        Play
+      </button>
+      <button class="tab-btn" data-tab="capture">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+        Analyze
+      </button>
+      <button class="tab-btn" data-tab="analysis">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+        Model
+      </button>
     </nav>
   </div>
 

@@ -183,12 +183,12 @@ void main() {
   float diff = max(dot(N, L), 0.15);
   float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.65;
 
-  // Color constructive wavefront crests in warm amber/ivory, troughs in crisp cyan-teal
+  // Color constructive wavefront crests in electric cyan, troughs in cool violet
   float normH = clamp(vHeight * 11.5, -1.0, 1.0);
-  vec3 cNeg = vec3(0.12, 0.76, 0.78);
-  vec3 cZero = vec3(0.09, 0.11, 0.15);
-  vec3 cPos = vec3(1.00, 0.72, 0.22);
-  vec3 cShock = vec3(1.00, 0.96, 0.84);
+  vec3 cNeg = vec3(0.58, 0.40, 0.98);
+  vec3 cZero = vec3(0.06, 0.09, 0.16);
+  vec3 cPos = vec3(0.22, 0.78, 1.00);
+  vec3 cShock = vec3(0.84, 0.96, 1.00);
 
   vec3 col = normH >= 0.0 ? mix(cZero, cPos, normH) : mix(cZero, cNeg, -normH);
   col = mix(col, cShock, clamp(vShock * 0.90, 0.0, 1.0));
@@ -728,7 +728,7 @@ export class HoloAcousticEngine {
       pushSeg(gX, floorY, gZ, this.listenerXZ[0], lstY, this.listenerXZ[1], 0.90, 0.65, 0.28, 0.55);
     } else if (this.geometry === 'dome') {
       // Architectural dome vault ribs + floor box
-      const c = [0.85, 0.58, 0.24, 0.45];
+      const c = [0.22, 0.72, 1.0, 0.52];
       pushSeg(-hx, floorY, -hz, hx, floorY, -hz, ...c);
       pushSeg(hx, floorY, -hz, hx, floorY, hz, ...c);
       pushSeg(hx, floorY, hz, -hx, floorY, hz, ...c);
@@ -747,7 +747,7 @@ export class HoloAcousticEngine {
       }
       pushSeg(this.sourceXZ[0], srcY, this.sourceXZ[1], this.listenerXZ[0], lstY, this.listenerXZ[1], 0.36, 0.68, 0.54, 0.8);
     } else {
-      const c = [0.85, 0.58, 0.24, 0.42];
+      const c = [0.22, 0.72, 1.0, 0.52];
       pushSeg(-hx, floorY, -hz, hx, floorY, -hz, ...c);
       pushSeg(hx, floorY, -hz, hx, floorY, hz, ...c);
       pushSeg(hx, floorY, hz, -hx, floorY, hz, ...c);

@@ -44,6 +44,7 @@ const state = {
   wetMix: 0.70,
   isLiveMic: false,
   speakerSafeMode: false,
+  roomBypass: false,
   isPlayingAudio: false,
   outputLevel: 0,
   activeTab: 'spaces',
@@ -413,6 +414,12 @@ async function ensureWorklet() {
 
 function applyMixGains() {
   if (!dryGain || !wetGain) return;
+  if (state.roomBypass) {
+    dryGain.gain.value = 1.0;
+    wetGain.gain.value = 0.0;
+    if (roomToneGain) roomToneGain.gain.value = 0.0;
+    return;
+  }
   const m = state.wetMix;
   dryGain.gain.value = 1 - m * 0.62;
   wetGain.gain.value = m * 0.95;
@@ -1184,6 +1191,7 @@ function switchTab(tabName) {
   if (state.activeTab !== tabName && state.resRunning) stopResonanceTuner();
   state.activeTab = tabName;
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.querySelectorAll('.step-card').forEach((s) => s.classList.toggle('active', s.dataset.step === tabName));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
   if (el('contextual-guide-body')) {
     el('contextual-guide-body').innerHTML = GUIDE_COPY[tabName] || '';
@@ -1244,10 +1252,18 @@ function renderUI() {
     el('btn-delete-selected-space').classList.toggle('hidden', !room || Boolean(room.isDemo));
   }
   if (el('live-room-rt')) el('live-room-rt').textContent = `${avgRoomRT}s RT60`;
+  if (el('live-room-rt-stat')) el('live-room-rt-stat').textContent = `${avgRoomRT}s`;
+  if (el('live-room-size')) {
+    const d = getRoomDims(room);
+    el('live-room-size').textContent = `${d.l.toFixed(1)}x${d.w.toFixed(1)}x${d.h.toFixed(1)}m`;
+  }
+  if (el('live-room-char')) el('live-room-char').textContent = room?.acousticTag || '—';
+  if (el('btn-room-on')) el('btn-room-on').classList.toggle('selected', !state.roomBypass);
+  if (el('btn-room-off')) el('btn-room-off').classList.toggle('selected', state.roomBypass);
 
   // Live Mic UI
   if (el('btn-live-mic')) {
-    el('btn-live-mic').textContent = state.isLiveMic ? 'Stop Live Stream' : 'Start Live Stream';
+    el('btn-live-mic').textContent = state.isLiveMic ? 'Stop' : 'Live';
     el('btn-live-mic').classList.toggle('live-on', state.isLiveMic);
   }
   if (el('live-mic-status')) {
@@ -1510,6 +1526,18 @@ function bindEvents() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.onclick = () => switchTab(btn.dataset.tab);
   });
+  document.querySelectorAll('.step-card').forEach((btn) => {
+    btn.onclick = () => switchTab(btn.dataset.step);
+  });
+  if (el('btn-top-export')) {
+    el('btn-top-export').onclick = () => el('btn-export-wav')?.click();
+  }
+  if (el('btn-room-on')) {
+    el('btn-room-on').onclick = () => { state.roomBypass = false; applyMixGains(); renderUI(); };
+  }
+  if (el('btn-room-off')) {
+    el('btn-room-off').onclick = () => { state.roomBypass = true; applyMixGains(); renderUI(); };
+  }
 
   if (el('active-room-pill')) {
     el('active-room-pill').onclick = () => switchTab('spaces');
