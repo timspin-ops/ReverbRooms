@@ -332,9 +332,10 @@ function loadStore() {
   }
 }
 
-async function ensureAudioGraph() {
+function unlockAudioSync() {
   if (!audioCtx) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
     try {
       audioCtx = new AudioCtx({ latencyHint: 'interactive' });
     } catch {
@@ -375,9 +376,30 @@ async function ensureAudioGraph() {
     roomToneGain.gain.value = state.roomToneMix * 0.25;
     roomToneGain.connect(outAnalyser);
 
+    audioCtx.onstatechange = () => {
+      if (audioCtx && audioCtx.state === 'interrupted' && (state.isLiveMic || state.isPlayingAudio)) {
+        audioCtx.resume().catch(() => {});
+      }
+    };
     applyMixGains();
   }
-  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  try {
+    const sil = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+    const src = audioCtx.createBufferSource();
+    src.buffer = sil;
+    src.connect(audioCtx.destination);
+    src.start(0);
+  } catch {}
+  if (audioCtx.state !== 'running') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+async function ensureAudioGraph() {
+  unlockAudioSync();
+  if (!audioCtx) throw new Error('WebAudio unavailable');
+  if (audioCtx.state !== 'running') await audioCtx.resume();
   syncConvolverIR();
 }
 
@@ -444,13 +466,17 @@ function syncConvolverIR() {
     state.decayScale, state.damping, state.stereoWidth, srcRate, true
   );
   if (audioCtx && convolverNode) {
-    const targetRate = audioCtx.sampleRate;
-    const resL = AcousticDSP.resampleBuffer(stereo.left, srcRate, targetRate);
-    const resR = AcousticDSP.resampleBuffer(stereo.right, srcRate, targetRate);
-    const buf = audioCtx.createBuffer(2, resL.length, targetRate);
-    buf.copyToChannel(resL, 0);
-    buf.copyToChannel(resR, 1);
-    convolverNode.buffer = buf;
+    try {
+      const targetRate = audioCtx.sampleRate;
+      const resL = AcousticDSP.resampleBuffer(stereo.left, srcRate, targetRate);
+      const resR = AcousticDSP.resampleBuffer(stereo.right, srcRate, targetRate);
+      if (resL.length > 0 && resR.length > 0) {
+        const buf = audioCtx.createBuffer(2, resL.length, targetRate);
+        buf.copyToChannel(resL, 0);
+        buf.copyToChannel(resR, 1);
+        convolverNode.buffer = buf;
+      }
+    } catch {}
   }
   if (holoEngine) {
     const rawStereo = AcousticDSP.interpolateStereoIR(
@@ -841,32 +867,46 @@ function downloadTakeStem(kind = 'mixed') {
 }
 
 async function triggerAudition(preset) {
-  await ensureAudioGraph();
-  const samples = AcousticDSP.synthesizeAudition(preset, audioCtx.sampleRate);
-  const buf = audioCtx.createBuffer(1, samples.length, audioCtx.sampleRate);
-  buf.copyToChannel(samples, 0);
-  const src = audioCtx.createBufferSource();
-  src.buffer = buf;
-  src.connect(masterBus);
-  state.isPlayingAudio = true;
-  if (holoEngine) holoEngine.triggerPulse(1.2);
-  src.onended = () => { state.isPlayingAudio = state.isLiveMic || Boolean(activeFileSource); };
-  src.start();
+  unlockAudioSync();
+  try {
+    await ensureAudioGraph();
+    if (audioCtx.state !== 'running') await audioCtx.resume();
+    const samples = AcousticDSP.synthesizeAudition(preset, audioCtx.sampleRate);
+    const buf = audioCtx.createBuffer(1, samples.length, audioCtx.sampleRate);
+    buf.copyToChannel(samples, 0);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(masterBus);
+    state.isPlayingAudio = true;
+    if (holoEngine) holoEngine.triggerPulse(1.2);
+    src.onended = () => { state.isPlayingAudio = state.isLiveMic || Boolean(activeFileSource); };
+    src.start();
+  } catch (err) {
+    state.liveMicStatus = `Playback error: ${err.message || err}`;
+    renderUI();
+  }
 }
 
 async function playAudioFile(file) {
-  await ensureAudioGraph();
-  stopAudioFile();
-  const decoded = await audioCtx.decodeAudioData(await file.arrayBuffer());
-  const src = audioCtx.createBufferSource();
-  src.buffer = decoded;
-  src.loop = true;
-  src.connect(masterBus);
-  src.start();
-  activeFileSource = src;
-  state.isPlayingAudio = true;
-  el('file-name').textContent = file.name;
-  el('file-player-bar').classList.remove('hidden');
+  unlockAudioSync();
+  try {
+    await ensureAudioGraph();
+    if (audioCtx.state !== 'running') await audioCtx.resume();
+    stopAudioFile();
+    const decoded = await audioCtx.decodeAudioData(await file.arrayBuffer());
+    const src = audioCtx.createBufferSource();
+    src.buffer = decoded;
+    src.loop = true;
+    src.connect(masterBus);
+    src.start();
+    activeFileSource = src;
+    state.isPlayingAudio = true;
+    el('file-name').textContent = file.name;
+    el('file-player-bar').classList.remove('hidden');
+  } catch (err) {
+    state.liveMicStatus = `Audio file error: ${err.message || err}`;
+    renderUI();
+  }
 }
 
 function stopAudioFile() {
@@ -908,18 +948,21 @@ async function importWAVImpulse(file) {
 
 async function setLiveMic(enabled) {
   if (enabled) {
+    unlockAudioSync();
     try {
       if (state.resRunning) stopResonanceTuner();
       state.liveMicStatus = 'Starting mic...';
       renderUI();
       await ensureAudioGraph();
-      if (audioCtx.state === 'suspended') await audioCtx.resume();
 
       const useEchoCancel = state.speakerSafeMode;
       liveMicStream = await getRawMicStream(useEchoCancel);
+      liveMicStream.getAudioTracks().forEach((t) => { t.enabled = true; });
+      if (audioCtx.state !== 'running') await audioCtx.resume();
+
       liveMicSource = audioCtx.createMediaStreamSource(liveMicStream);
       liveMicGain = audioCtx.createGain();
-      liveMicGain.gain.value = useEchoCancel ? 0.85 : 1.15;
+      liveMicGain.gain.value = useEchoCancel ? 0.95 : 1.35;
 
       liveMicAnalyser = audioCtx.createAnalyser();
       liveMicAnalyser.fftSize = 512;
@@ -942,7 +985,7 @@ async function setLiveMic(enabled) {
 
       state.isLiveMic = true;
       state.isPlayingAudio = true;
-      state.liveMicStatus = useEchoCancel ? 'Live (Speakers Echo Cancel)' : 'Live (Headphones)';
+      state.liveMicStatus = `Live · ${audioCtx.state} · ${Math.round(audioCtx.sampleRate / 1000)}kHz`;
     } catch (err) {
       state.isLiveMic = false;
       state.isPlayingAudio = Boolean(activeFileSource);
@@ -967,11 +1010,12 @@ async function toggleWaveTone() {
     stopResonanceTuner();
     return;
   }
+  unlockAudioSync();
   if (state.resRunning) stopResonanceTuner();
   if (state.isLiveMic) await setLiveMic(false);
   try {
     await ensureAudioGraph();
-    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    if (audioCtx.state !== 'running') await audioCtx.resume();
     resOsc = audioCtx.createOscillator();
     resOsc.type = 'sine';
     resOsc.frequency.value = state.resFreqHz;
@@ -1129,10 +1173,10 @@ function resetCaptureSession() {
 }
 
 const GUIDE_COPY = {
-  spaces: '<b>1. Pick or Record a Space:</b> Choose any world site or saved recording from the dropdown, then press <b>Enter Live Play</b> — or tap <b>Record a New Space</b> to sample your own room.',
-  live: '<b>2. Live Play &amp; Visualizer:</b> Tap <b>Start Live Mic Stream</b> (use Headphones for full live reverb, or <b>Hold to Speak</b> on speakers with zero feedback). Toggle <b>Standing Waves</b> and press <b>▶ Play Tone</b> to watch real room modes oscillate in 3D.',
-  capture: '<b>3. Capture Room Space:</b> 1) Hold speaker 15 cm from mic to Calibrate · 2) Place speaker/phone at Center, Corner or High and tap <b>Capture</b> · 3) Name &amp; save to jump straight into Live Play.',
-  analysis: '<b>4. Analysis &amp; Export:</b> Inspect real measured RT60, Clarity, Echo Radar, and export Stereo .WAV IRs or DAW Takes. Use the Treatment Tuner to measure real bass absorption as you move furniture.'
+  spaces: '<b>1. Pick or Record a Space:</b> Choose any site or saved recording from the dropdown, then press <b>Play in This Space</b> — or tap <b>Record a New Space</b>.',
+  live: '<b>2. Live Play &amp; Visualizer:</b> Tap <b>Start Live Stream</b> (wear headphones for cleanest live reverb) or test with Voice / Chord / Snare. Toggle <b>Standing Waves</b> and press <b>Play Tone</b> to watch room modes oscillate in 3D.',
+  capture: '<b>3. Capture Room Space:</b> 1) Optional speaker calibration · 2) Record Center, Corner or High spots · 3) Name &amp; save to jump straight into Play.',
+  analysis: '<b>4. Analysis &amp; Export:</b> Inspect RT60, Clarity, Echo Radar, and export Stereo .WAV IRs or DAW Takes.'
 };
 
 function switchTab(tabName) {
@@ -1459,6 +1503,10 @@ function renderUI() {
 }
 
 function bindEvents() {
+  const firstGestureUnlock = () => unlockAudioSync();
+  window.addEventListener('pointerdown', firstGestureUnlock, { once: true, passive: true });
+  window.addEventListener('touchend', firstGestureUnlock, { once: true, passive: true });
+
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.onclick = () => switchTab(btn.dataset.tab);
   });
@@ -1479,7 +1527,11 @@ function bindEvents() {
     if (sel) sel.onchange = (e) => onSelectRoom(e.target.value);
   });
 
-  if (el('btn-go-play')) el('btn-go-play').onclick = () => switchTab('live');
+  if (el('btn-go-play')) el('btn-go-play').onclick = () => {
+    unlockAudioSync();
+    syncConvolverIR();
+    switchTab('live');
+  };
   if (el('btn-go-analysis')) el('btn-go-analysis').onclick = () => switchTab('analysis');
   if (el('btn-go-capture')) el('btn-go-capture').onclick = () => {
     resetCaptureSession();

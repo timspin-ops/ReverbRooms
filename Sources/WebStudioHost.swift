@@ -117,7 +117,7 @@ final class WebServerController: ObservableObject {
         let webRoot = Bundle.main.resourceURL?.appendingPathComponent("web")
         let srv = LocalWebServer(rootURL: webRoot) { [weak self] port in
             Task { @MainActor [weak self] in
-                self?.serverURL = URL(string: "http://127.0.0.1:\(port)/")
+                self?.serverURL = URL(string: "http://localhost:\(port)/")
             }
         }
         self.server = srv
@@ -130,7 +130,7 @@ final class WebServerController: ObservableObject {
             try session.setCategory(
                 .playAndRecord,
                 mode: .default,
-                options: [.defaultToSpeaker, .allowBluetoothA2DP]
+                options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowBluetooth, .mixWithOthers]
             )
             try session.setActive(true)
         } catch {
