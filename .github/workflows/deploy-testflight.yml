@@ -37,12 +37,115 @@ jobs:
 
       - name: Generate Xcode project
         run: |
-          BEST_XCODE="$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app /Applications/Xcode.app 2>/dev/null | head -n 1 || true)"
-          if [ -n "$BEST_XCODE" ]; then
-            sudo xcode-select -s "$BEST_XCODE/Contents/Developer" || true
-          fi
-          xcodebuild -version
+          set -euo pipefail
           xcodegen generate
+
+          python3 - "$RUNNER_TEMP/selected_xcode.txt" <<'PY'
+          import glob
+          import os
+          import re
+          import subprocess
+          import sys
+
+          out_path = sys.argv[1]
+
+          def run_cmd(cmd, env=None, timeout=120):
+              return subprocess.run(
+                  cmd,
+                  env=env,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.STDOUT,
+                  text=True,
+                  timeout=timeout,
+              )
+
+          default_res = run_cmd(["xcode-select", "-p"], timeout=15)
+          default_dev = default_res.stdout.strip() if default_res.returncode == 0 else ""
+          default_real = os.path.realpath(default_dev) if default_dev and os.path.isdir(default_dev) else ""
+
+          raw_paths = []
+          if default_real:
+              raw_paths.append(default_dev)
+          raw_paths.extend(sorted(glob.glob("/Applications/Xcode*.app/Contents/Developer")))
+
+          seen_real = set()
+          candidates = []
+          for p in raw_paths:
+              if not os.path.isdir(p):
+                  continue
+              rp = os.path.realpath(p)
+              if rp in seen_real:
+                  continue
+              seen_real.add(rp)
+              env = os.environ.copy()
+              env["DEVELOPER_DIR"] = p
+              ver_res = run_cmd(["xcodebuild", "-version"], env=env, timeout=30)
+              m = re.search(r"Xcode\s+(\d+)\.(\d+)(?:\.(\d+))?", ver_res.stdout or "")
+              if not m:
+                  print(f"Skipping {p}: unable to parse xcodebuild -version")
+                  continue
+              ver = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+              if ver[0] < 26:
+                  print(f"Skipping {p}: Xcode {ver[0]}.{ver[1]}.{ver[2]} (< 26 required by App Store Connect)")
+                  continue
+              candidates.append({
+                  "path": p,
+                  "real": rp,
+                  "is_default": rp == default_real,
+                  "ver": ver,
+              })
+
+          if not candidates:
+              print("::error::No Xcode 26+ installation found on this runner.")
+              sys.exit(1)
+
+          default_cands = [c for c in candidates if c["is_default"]]
+          other_cands = sorted([c for c in candidates if not c["is_default"]], key=lambda c: c["ver"], reverse=True)
+          ordered = default_cands + other_cands
+
+          ready_choice = None
+          print("Inspected Xcode 26+ candidates:")
+          for c in ordered:
+              env = os.environ.copy()
+              env["DEVELOPER_DIR"] = c["path"]
+              try:
+                  dest_res = run_cmd(
+                      ["xcodebuild", "-project", "ReverbRooms.xcodeproj", "-scheme", "ReverbRooms", "-showdestinations"],
+                      env=env,
+                      timeout=120,
+                  )
+                  out_lines = (dest_res.stdout or "").splitlines()
+                  is_ready = any(
+                      ("platform:iOS" in line and "platform:iOS Simulator" not in line and "Any iOS Device" in line and "error:" not in line)
+                      for line in out_lines
+                  )
+              except Exception as exc:
+                  print(f"  - Xcode {c['ver'][0]}.{c['ver'][1]}.{c['ver'][2]} ({c['path']}): check failed ({exc})")
+                  is_ready = False
+              vstr = f"{c['ver'][0]}.{c['ver'][1]}.{c['ver'][2]}"
+              tag = " [default]" if c["is_default"] else ""
+              print(f"  - Xcode {vstr}{tag} | {c['path']} | iOS destination ready: {'yes' if is_ready else 'no'}")
+              if is_ready and ready_choice is None:
+                  ready_choice = c
+
+          chosen = ready_choice if ready_choice is not None else ordered[0]
+          status = "READY" if ready_choice is not None else "NEEDS_DOWNLOAD"
+          with open(out_path, "w", encoding="utf-8") as f:
+              f.write(f"{chosen['path']}\n{status}\n")
+          PY
+
+          SELECTED_DEV="$(sed -n '1p' "$RUNNER_TEMP/selected_xcode.txt")"
+          XCODE_IOS_STATUS="$(sed -n '2p' "$RUNNER_TEMP/selected_xcode.txt")"
+          CURRENT_DEV="$(xcode-select -p || true)"
+          if [ "$SELECTED_DEV" != "$CURRENT_DEV" ]; then
+            sudo xcode-select -s "$SELECTED_DEV"
+          fi
+          if [ "$XCODE_IOS_STATUS" = "NEEDS_DOWNLOAD" ]; then
+            echo "No Xcode 26+ had iOS platform preinstalled; downloading iOS platform..."
+            xcodebuild -downloadPlatform iOS
+          fi
+          xcode-select -p
+          xcodebuild -version
 
       - name: Prepare App Store Connect API key and ExportOptions.plist
         env:
