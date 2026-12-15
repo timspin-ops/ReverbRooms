@@ -310,3 +310,134 @@ html, body {
   background: var(--violet);
   color: #fff;
 }
+
+.room-pill-btn {
+  color: var(--text);
+  cursor: pointer;
+}
+.room-pill-btn:hover {
+  border-color: var(--amber);
+}
+
+.space-select-lg {
+  font-size: 0.96rem;
+  font-weight: 600;
+  padding: 12px 12px;
+  border-color: rgba(217, 145, 59, 0.45);
+}
+.space-summary-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--amber);
+  border-radius: 2px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.live-space-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.live-space-bar .select-input {
+  flex: 1;
+}
+
+.btn-live-stream {
+  background: rgba(93, 168, 137, 0.22);
+  color: #dff5eb;
+  border: 1px solid rgba(93, 168, 137, 0.60);
+  font-size: 0.92rem;
+}
+.btn-live-stream.live-on {
+  background: var(--violet);
+  color: #ffffff;
+  border-color: rgba(240, 137, 114, 0.85);
+}
+
+.mic-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mic-meter-track {
+  flex: 1;
+  height: 8px;
+  background: rgba(242, 236, 225, 0.08);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.mic-meter-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--mint), var(--amber), var(--violet));
+  transition: width 0.05s linear;
+}
+
+.pro-drawer {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 0;
+}
+.pro-drawer > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 14px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--amber);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.pro-drawer > summary::after {
+  content: "▸";
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.pro-drawer[open] > summary::after {
+  content: "▾";
+}
+.pro-drawer-body {
+  padding: 4px 14px 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guide-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  background: var(--cyan);
+  color: #0d0c0a;
+  font-family: ui-monospace, monospace;
+  font-weight: 800;
+  font-size: 0.78rem;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.btn-inline {
+  width: auto;
+  padding: 9px 14px;
+  white-space: nowrap;
+}

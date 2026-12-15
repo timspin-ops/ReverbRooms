@@ -18,7 +18,7 @@
       </svg>
       <div class="splash-badge">SOUND PHOTOGRAPHY · ARCHITECTURAL ACOUSTICS</div>
       <h1 class="splash-title">ReverbRooms</h1>
-      <p class="splash-sub">Sample any real space — from Stonehenge to your living room — stream voice or audio inside it, and watch your real wavefronts travel in 3D.</p>
+      <p class="splash-sub">Pick a world-famous acoustic site or sample your own room, then speak, play, and watch soundwaves travel in 3D.</p>
       <button id="btn-enter-studio" class="btn btn-cyan splash-btn">Enter Studio →</button>
     </div>
   </div>
@@ -35,136 +35,360 @@
         <span id="platform-badge" class="badge">Studio</span>
       </div>
       <div class="topbar-right">
-        <button id="btn-toggle-guide" class="hud-btn" title="Quick instructions">? Guide</button>
-        <div id="active-room-pill" class="room-pill">Warm Vocal Studio</div>
+        <button id="btn-toggle-guide" class="hud-btn" title="Quick instructions for this screen">? Guide</button>
+        <button id="active-room-pill" class="room-pill room-pill-btn" title="Switch space">Warm Vocal Studio</button>
       </div>
     </header>
 
     <main class="content">
-      <!-- TAB 1: CAPTURE -->
-      <section id="tab-capture" class="tab-panel">
-        <div class="card route-card">
-          <div class="route-row">
-            <div>
-              <div class="label-sm">Input Microphone</div>
-              <select id="mic-select" class="select-input">
-                <option value="">Default Microphone</option>
-              </select>
-            </div>
-            <button id="refresh-mics-btn" class="btn-ghost" title="Refresh audio devices">↻</button>
+      <div id="contextual-guide" class="guide-box hidden">
+        <div class="guide-head">
+          <strong class="amber">How This Screen Works</strong>
+          <button id="btn-close-guide" class="link-btn" aria-label="Close guide">× Close</button>
+        </div>
+        <div id="contextual-guide-body"></div>
+      </div>
+
+      <!-- SCREEN 1: SPACES (Select or Record New) -->
+      <section id="tab-spaces" class="tab-panel active">
+        <div class="card holo-card">
+          <div class="card-head">
+            <h2 class="cyan">1. Choose Your Acoustic Space</h2>
+            <span class="badge">Ready to Play</span>
           </div>
-          <div id="route-hint" class="muted-xs">Tip: Point Bluetooth speaker at you or walk to the back wall using the countdown timer below.</div>
+          <p class="muted-sm">Pick a world site or one of your recorded rooms, then jump straight into Live Play.</p>
+          <select id="space-select" class="select-input space-select-lg" aria-label="Choose acoustic space"></select>
+          <div id="space-summary-box" class="space-summary-box">
+            <div class="card-head">
+              <strong id="space-summary-title">Warm Vocal Studio</strong>
+              <span id="space-summary-badge" class="pill-badge">Controlled · 0.34s RT60</span>
+            </div>
+            <div id="space-summary-desc" class="muted-xs">Treated Tracking Room · Dry 0.34s Decay</div>
+          </div>
+          <button id="btn-go-play" class="btn btn-cyan">▶ Enter Live Play →</button>
+          <div class="io-row">
+            <button id="btn-go-analysis" class="btn-soft">Inspect Analysis &amp; Export</button>
+            <button id="btn-delete-selected-space" class="btn-ghost link-btn danger hidden">Delete Selected Space</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="violet">Or Record a New Space</h2>
+            <span class="muted-xs">Indoor or Outdoor</span>
+          </div>
+          <p class="muted-sm">Sample your living room, hallway, studio, or outdoor cliff in about 60 seconds and save its sound forever.</p>
+          <button id="btn-go-capture" class="btn btn-violet">● Record a New Space →</button>
+        </div>
+
+        <details class="pro-drawer">
+          <summary>Manage Space Library &amp; Import .WAV Impulse Response</summary>
+          <div class="pro-drawer-body">
+            <div class="card-head">
+              <span class="label-sm">All Saved &amp; Preset Spaces</span>
+              <button id="btn-reset-presets" class="link-btn">Restore Presets</button>
+            </div>
+            <label class="btn btn-soft file-btn" style="text-align:center;">
+              Import .WAV Impulse Response File
+              <input id="ir-file-input-home" type="file" accept=".wav,audio/wav,audio/*" hidden />
+            </label>
+            <div id="rooms-list" class="rooms-list"></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- SCREEN 2: LIVE PLAY -->
+      <section id="tab-live" class="tab-panel">
+        <div class="live-space-bar">
+          <select id="live-space-select" class="select-input" aria-label="Active space"></select>
+          <span id="live-room-rt" class="pill-badge">0.34s RT60</span>
         </div>
 
         <div class="card holo-card">
-          <div class="holo-stage" style="height: 270px;">
-            <canvas id="capture-holo-canvas" class="holo-canvas"></canvas>
+          <div class="holo-stage">
+            <canvas id="holo-canvas" class="holo-canvas"></canvas>
             <div class="holo-hud-top">
-              <span id="orb-title" class="hud-chip">Warm Vocal Studio</span>
-              <span id="orb-status" class="hud-chip">Ready</span>
+              <span id="holo-telemetry" class="hud-chip">48×48 WAVE · RT60 0.34s</span>
+              <div class="hud-actions">
+                <button id="layer-orbit" class="hud-btn selected" title="Toggle camera rotation">Orbit</button>
+                <button id="btn-holo-reset" class="hud-btn" title="Reset 3D camera">⟲ Reset</button>
+              </div>
             </div>
-            <div class="holo-hud-bottom">Live 3D Capture Spectrogram · Drag to orbit</div>
+            <div id="holo-axis-caption" class="holo-hud-bottom">Spatial Wave Field · Real Room Reflections · Drag to orbit</div>
           </div>
-          <label class="card-head" style="cursor:pointer;">
-            <div>
-              <strong>Auto Volume Control (Auto-Gain)</strong>
-              <div id="auto-gain-readout" class="muted-xs">Auto-tests room level before sweep so mic never clips or whispers</div>
-            </div>
-            <input id="chk-auto-gain" type="checkbox" class="big-check" checked />
-          </label>
+
+          <div class="chip-row">
+            <button id="view-wave" class="chip selected">3D Room Waves</button>
+            <button id="ov-resonance" class="chip">Resonance Hotspots</button>
+            <button id="ov-standing" class="chip">Standing Waves</button>
+            <button id="view-spectro" class="chip">3D Spectrogram</button>
+            <button id="spec-live" class="chip selected hidden">Live Flow</button>
+            <button id="spec-ir" class="chip hidden">Room IR</button>
+          </div>
+
+          <div id="standing-quick-bar" class="dims-bar hidden">
+            <span class="label-sm">Room Modes:</span>
+            <div id="standing-quick-modes" class="chip-row"></div>
+            <button id="btn-quick-tone" class="hud-btn">▶ Play Tone</button>
+            <div id="quick-tone-hint" class="muted-xs">Tap any room frequency and press Play Tone to watch standing waves resonate in 3D.</div>
+          </div>
         </div>
 
         <div class="card">
           <div class="card-head">
-            <h2 class="cyan">Step 1 · Near-Field Calibration</h2>
-            <span id="cal-badge" class="pill-badge hidden">Calibrated</span>
+            <h2 class="cyan">Speak, Stream, or Test Audio</h2>
+            <span id="feedback-guard-badge" class="pill-badge amber-bg hidden">Echo Guard Ducking</span>
           </div>
-          <p class="muted-sm">Hold speaker ~15 cm from mic to strip out speaker &amp; mic coloration before room sweeps.</p>
-          <button id="btn-calibrate" class="btn btn-cyan">Run Near-Field Calibration</button>
+
+          <div class="live-mic-box">
+            <button id="btn-live-mic" class="btn btn-live-stream">🎙 Start Live Mic Stream</button>
+            <div class="mic-meter-row">
+              <div class="mic-meter-track"><div id="live-mic-meter-fill" class="mic-meter-fill"></div></div>
+              <span id="live-mic-status" class="muted-xs">Off</span>
+            </div>
+            <div class="mode-row">
+              <button id="mode-speakers" class="chip selected">Speakers · Echo Guard</button>
+              <button id="mode-headphones" class="chip">Headphones · Full Live</button>
+            </div>
+            <div id="mic-mode-hint" class="muted-xs">Speakers mode uses echo cancellation + anti-howl protection. Use Headphones for pure live reverb.</div>
+            <button id="btn-hold-talk" class="btn btn-soft-full">Hold to Speak → Release to Hear Room Echo (Zero Feedback)</button>
+          </div>
+
+          <div class="label-sm">Instant Test Sounds</div>
+          <div class="audition-row">
+            <button class="btn-soft" data-preset="Voice">🎙 Voice</button>
+            <button class="btn-soft" data-preset="Chord">♪ Chord</button>
+            <button class="btn-soft" data-preset="Snare">🥁 Snare</button>
+            <label class="btn-soft file-btn">
+              Load Audio
+              <input id="audio-file-input" type="file" accept="audio/*" hidden />
+            </label>
+          </div>
+          <div id="file-player-bar" class="file-bar hidden">
+            <span id="file-name" class="muted-xs"></span>
+            <button id="btn-stop-audio" class="link-btn danger">Stop</button>
+          </div>
+
+          <div class="slider-row">
+            <span>Room Mix</span>
+            <input id="sl-wet" type="range" min="0" max="1" step="0.01" value="0.70" />
+            <span id="val-wet" class="mono">70%</span>
+          </div>
+          <div class="slider-row">
+            <span>Echo Length</span>
+            <input id="sl-decay" type="range" min="0.35" max="1.35" step="0.01" value="1.0" />
+            <span id="val-decay" class="mono">100%</span>
+          </div>
         </div>
 
-        <div class="card">
+        <details class="pro-drawer">
+          <summary>Move Inside Room, Two-Seat Staging &amp; Pro Audio Controls</summary>
+          <div class="pro-drawer-body">
+            <div class="card-head">
+              <span class="label-sm">3D Listener &amp; Two-Seat Dialogue</span>
+              <span id="live-state-pill" class="muted-xs">Idle</span>
+            </div>
+            <div class="dims-bar">
+              <span class="label-sm">Active Speaker:</span>
+              <button id="seat-a" class="chip selected">Seat A (Near)</button>
+              <button id="seat-b" class="chip">Seat B (Far)</button>
+              <button id="btn-swap-seats" class="hud-btn">⇄ Swap</button>
+            </div>
+            <canvas id="floorplan-canvas" class="floorplan-canvas"></canvas>
+            <div class="muted-xs">Drag green YOU orb to move in the space · Drag background to rotate.</div>
+            <div class="slider-row">
+              <span>Elevation</span>
+              <input id="sl-height" type="range" min="0.1" max="0.9" step="0.01" value="0.35" />
+              <span id="val-height" class="mono">35%</span>
+            </div>
+            <canvas id="live-output-canvas" class="viz-canvas short"></canvas>
+
+            <div class="dims-bar">
+              <span class="label-sm">Room (m):</span>
+              <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
+              <label class="dim-field">W <input id="dim-w" type="number" min="1.5" max="80" step="0.1" value="3.0" /></label>
+              <label class="dim-field">H <input id="dim-h" type="number" min="1.8" max="60" step="0.1" value="2.5" /></label>
+              <span id="dim-modes-hint" class="muted-xs">Model peaks: —</span>
+            </div>
+
+            <div class="slider-row">
+              <span>Wall Damping</span>
+              <input id="sl-damp" type="range" min="0" max="0.95" step="0.01" value="0.18" />
+              <span id="val-damp" class="mono">18%</span>
+            </div>
+            <div class="slider-row">
+              <span>Stereo Width</span>
+              <input id="sl-width" type="range" min="0" max="1" step="0.01" value="0.82" />
+              <span id="val-width" class="mono">82%</span>
+            </div>
+            <div class="slider-row">
+              <span>Room Tone</span>
+              <input id="sl-roomtone" type="range" min="0" max="1" step="0.01" value="0.35" />
+              <span id="val-roomtone" class="mono">35%</span>
+            </div>
+
+            <button id="btn-record-take" class="btn btn-take">● Record Live Take (Mixed + Wet Stem)</button>
+            <div id="take-export-bar" class="save-bar hidden">
+              <div id="take-status-label" class="label-sm mint">Recorded take ready for DAW / NLE import</div>
+              <div class="io-row">
+                <button id="btn-dl-mixed" class="btn-soft">Download Mixed Take (.wav)</button>
+                <button id="btn-dl-wet" class="btn-soft">Download Wet-Only Stem (.wav)</button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- SCREEN 3: CAPTURE ROOM SPACE (Isolated New Session) -->
+      <section id="tab-capture" class="tab-panel">
+        <div class="card holo-card">
           <div class="card-head">
-            <h2 class="violet">Step 2 · Space Mode &amp; Multi-Position Capture</h2>
+            <h2 class="cyan">Record a New Space</h2>
             <div class="chip-row">
               <button id="space-indoor" class="chip selected">Indoor Room</button>
               <button id="space-outdoor" class="chip">Outdoor / Open</button>
+              <button id="btn-reset-capture" class="hud-btn">Start Fresh</button>
             </div>
           </div>
           <div id="capture-guide-box" class="guide-box">
-            <strong>Indoor 3D Workflow:</strong> 1) Calibrate speaker 15cm from mic · 2) Capture Center, Corner &amp; High/Ceiling (raises Z-axis height) · 3) Optional 5s Room Tone.
+            <strong>Indoor 3-Step Capture:</strong> 1) Optional speaker calibration · 2) Record 1–3 spots · 3) Name &amp; save your new space.
           </div>
+          <div class="holo-stage" style="height: 220px;">
+            <canvas id="capture-holo-canvas" class="holo-canvas"></canvas>
+            <div class="holo-hud-top">
+              <span id="orb-title" class="hud-chip">New Space · 0 spots</span>
+              <span id="orb-status" class="hud-chip">Ready to record</span>
+            </div>
+            <div class="holo-hud-bottom">New Recording Preview · Isolated from saved spaces</div>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-head">
-            <span class="label-sm">Hardware Layout</span>
+            <div class="step-row"><span class="step-badge">1</span><h2 class="cyan">Calibrate Speaker &amp; Mic (Optional)</h2></div>
+            <span id="cal-badge" class="pill-badge hidden">Calibrated ✓</span>
+          </div>
+          <p class="muted-sm">Hold speaker ~15 cm from mic to subtract speaker coloration. Skip if using Clapperboard outdoors.</p>
+          <button id="btn-calibrate" class="btn btn-soft">Run Near-Field Calibration</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="step-row"><span class="step-badge">2</span><h2 class="violet">Record Measurement Spots</h2></div>
             <div class="chip-row">
               <button id="rig-pc" class="chip selected">PC: Move Speaker</button>
               <button id="rig-iphone" class="chip">iPhone: Move Phone</button>
             </div>
           </div>
           <canvas id="placement-canvas" class="viz-canvas placement-canvas"></canvas>
-          <div class="muted-xs">Drag your fixed PC Mic (or BT Speaker) to where it actually sits — capture targets &amp; angles auto-adjust.</div>
-          <div class="label-sm">Capture Signal</div>
-          <div class="chip-row">
-            <button id="sig-sweep" class="chip selected">Log Sweep (Best SNR)</button>
-            <button id="sig-ping" class="chip">Echo Ping Burst</button>
-            <button id="sig-transient" class="chip">Clap / Slate / Balloon</button>
-          </div>
-          <div class="label-sm">Measurement Spot</div>
+          <div class="muted-xs">Drag your fixed mic or speaker to match your room, then tap a spot to record.</div>
+          <div class="label-sm">Spot to Record</div>
           <div id="spot-chips" class="chip-row"></div>
-          <div class="label-sm">Walk-Time Countdown (time to reach spot)</div>
+          <div class="label-sm">Walk-Time Countdown</div>
           <div id="delay-chips" class="chip-row"></div>
           <div class="io-row">
             <button id="btn-capture-spot" class="btn btn-violet">Capture "Center" Sweep</button>
-            <button id="btn-room-tone" class="btn btn-soft">Capture Room Tone (5s)</button>
+            <button id="btn-room-tone" class="btn btn-soft">Ambient Tone (5s)</button>
           </div>
           <div class="card-head">
-            <div id="captured-summary" class="muted-xs"></div>
+            <div id="captured-summary" class="muted-xs">No spots recorded in this session yet.</div>
             <span id="room-tone-badge" class="pill-badge hidden">Room Tone Ready</span>
           </div>
 
-          <div id="save-capture-bar" class="save-bar hidden">
-            <div class="label-sm cyan">Save This Recording as a Custom Room</div>
-            <div class="inline-input-row">
-              <input id="save-capture-name" class="text-input" type="text" placeholder="Room name (e.g. My Living Room)" />
-              <button id="btn-save-capture-room" class="btn-soft">Save Room</button>
+          <details class="pro-drawer">
+            <summary>Mic Input, Auto-Gain &amp; Signal Type</summary>
+            <div class="pro-drawer-body">
+              <div class="route-row">
+                <div>
+                  <div class="label-sm">Input Microphone</div>
+                  <select id="mic-select" class="select-input">
+                    <option value="">Default Microphone</option>
+                  </select>
+                </div>
+                <button id="refresh-mics-btn" class="btn-ghost" title="Refresh audio devices">↻</button>
+              </div>
+              <label class="card-head" style="cursor:pointer;">
+                <div>
+                  <strong>Auto Volume Control</strong>
+                  <div id="auto-gain-readout" class="muted-xs">Auto-tests room loudness before recording</div>
+                </div>
+                <input id="chk-auto-gain" type="checkbox" class="big-check" checked />
+              </label>
+              <div class="label-sm">Test Signal</div>
+              <div class="chip-row">
+                <button id="sig-sweep" class="chip selected">Log Sweep (Best SNR)</button>
+                <button id="sig-ping" class="chip">Echo Ping Burst</button>
+                <button id="sig-transient" class="chip">Clap / Slate / Balloon</button>
+              </div>
             </div>
+          </details>
+        </div>
+
+        <div id="save-capture-bar" class="card">
+          <div class="step-row"><span class="step-badge">3</span><h2 class="cyan">Name &amp; Save Your New Space</h2></div>
+          <div class="inline-input-row">
+            <input id="save-capture-name" class="text-input" type="text" placeholder="Space name (e.g. My Living Room)" />
+            <button id="btn-save-capture-room" class="btn-cyan btn-inline" disabled>Save &amp; Play →</button>
+          </div>
+        </div>
+
+        <details class="pro-drawer">
+          <summary>Calibration vs. Spot Frequency Comparison</summary>
+          <div class="pro-drawer-body">
+            <div class="card-head">
+              <span class="label-sm">Spot Comparison</span>
+              <div class="chip-row">
+                <button id="cmp-overlay" class="chip selected">Overlay</button>
+                <button id="cmp-delta" class="chip">Delta (dB)</button>
+              </div>
+            </div>
+            <div id="cmp-ref-note" class="muted-xs">Record at least one spot to compare against near-field calibration.</div>
+            <canvas id="capture-compare-canvas" class="viz-canvas tall"></canvas>
+            <div id="spot-delta-cards" class="delta-grid"></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- SCREEN 4: ANALYSIS & EXPORT -->
+      <section id="tab-analysis" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="cyan">Acoustic Analysis &amp; Export</h2>
+            <span class="badge">Real IR Model</span>
+          </div>
+          <select id="analysis-space-select" class="select-input" aria-label="Space to analyze"></select>
+          <div class="kpi-grid six">
+            <div class="kpi"><span class="muted-xs">RT60</span><strong id="kpi-rt60" class="cyan">—</strong></div>
+            <div class="kpi"><span class="muted-xs">EDT</span><strong id="kpi-edt" class="violet">—</strong></div>
+            <div class="kpi"><span class="muted-xs">C50</span><strong id="kpi-c50" class="mint">—</strong></div>
+            <div class="kpi"><span class="muted-xs">Warmth</span><strong id="kpi-br" class="amber">—</strong></div>
+            <div class="kpi"><span class="muted-xs">Spread</span><strong id="kpi-env" class="cyan">—</strong></div>
+            <div class="kpi"><span class="muted-xs">Character</span><strong id="kpi-tag" class="mint">—</strong></div>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-head">
-            <h2 class="cyan">STD Calibration vs. Placement Analysis</h2>
-            <div class="chip-row">
-              <button id="cmp-overlay" class="chip selected">Overlay (STD + Spots)</button>
-              <button id="cmp-delta" class="chip">Delta (Spot − STD dB)</button>
-            </div>
+          <h2 class="amber">Export Impulse Response &amp; Recorded Takes</h2>
+          <div class="io-row">
+            <button id="btn-export-wav" class="btn btn-violet">Export .WAV IR</button>
+            <label class="btn btn-cyan file-btn" style="text-align:center;">
+              Import .WAV IR
+              <input id="ir-file-input" type="file" accept=".wav,audio/wav,audio/*" hidden />
+            </label>
           </div>
-          <div id="cmp-ref-note" class="muted-xs">Run Step 1 for STD speaker/mic baseline, then capture Near / Center / Back Wall / Corner to see room coloration &amp; modes.</div>
-          <canvas id="capture-compare-canvas" class="viz-canvas tall"></canvas>
-          <div id="spot-delta-cards" class="delta-grid"></div>
-        </div>
-      </section>
-
-      <!-- TAB 2: DYNAMICS -->
-      <section id="tab-dynamics" class="tab-panel">
-        <div class="kpi-grid six">
-          <div class="kpi"><span class="muted-xs">RT60</span><strong id="kpi-rt60" class="cyan">—</strong></div>
-          <div class="kpi"><span class="muted-xs">EDT</span><strong id="kpi-edt" class="violet">—</strong></div>
-          <div class="kpi"><span class="muted-xs">C50</span><strong id="kpi-c50" class="mint">—</strong></div>
-          <div class="kpi"><span class="muted-xs">Warmth</span><strong id="kpi-br" class="amber">—</strong></div>
-          <div class="kpi"><span class="muted-xs">Space</span><strong id="kpi-env" class="cyan">—</strong></div>
-          <div class="kpi"><span class="muted-xs">Type</span><strong id="kpi-tag" class="mint">—</strong></div>
-        </div>
-        <div class="muted-xs" style="padding:0 4px;">
-          Playback convolves the full stereo impulse waveform (every reflection &amp; modal resonance)—not just these summary metrics.
+          <div id="analysis-take-status" class="muted-xs">No live take recorded yet. Use Record Live Take in Live Play → Pro Controls to export Mixed and Wet-Only stems.</div>
+          <div class="io-row">
+            <button id="btn-analysis-dl-mixed" class="btn-soft" disabled>Download Mixed Take (.wav)</button>
+            <button id="btn-analysis-dl-wet" class="btn-soft" disabled>Download Wet-Only Stem (.wav)</button>
+          </div>
         </div>
 
         <div class="card holo-card">
           <div class="card-head">
-            <h2 class="cyan">Resonance Explorer &amp; Standing-Wave Treatment Tuner</h2>
+            <h2 class="cyan">Resonance Explorer &amp; Real-Room Treatment Tuner</h2>
             <span id="res-delta-readout" class="pill-badge">Ready</span>
           </div>
-          <div class="muted-xs">Detected muddy bass / low-mid room modes (35–450 Hz). Tap any mode, play the tone, lock 0.0 dB baseline, and move bass traps or furniture to measure real-time absorption.</div>
+          <div class="muted-xs">Select a room resonance (35–450 Hz), play the tone aloud into your real room, lock 0.0 dB, and move bass traps or furniture to measure real absorption.</div>
           <div id="res-mode-chips" class="chip-row"></div>
           <div class="slider-row">
             <span>Target Freq</span>
@@ -174,7 +398,7 @@
           <div class="chip-row">
             <button id="res-sine" class="chip selected">Pure Sine</button>
             <button id="res-warble" class="chip">Warble ±4%</button>
-            <button id="btn-res-tone" class="btn-soft">▶ Play Tone + Monitor</button>
+            <button id="btn-res-tone" class="btn-soft">▶ Play Tone + Mic Monitor</button>
             <button id="btn-lock-baseline" class="btn-soft">Lock Baseline (0.0 dB)</button>
             <button id="btn-save-before" class="btn-soft">Save "Before" Snapshot</button>
           </div>
@@ -191,192 +415,23 @@
         </div>
 
         <div class="card">
-          <h2 class="amber">Energy-Time Curve &amp; Wall Echo Radar</h2>
+          <h2 class="amber">Energy-Time Curve &amp; Early Wall Reflections</h2>
           <canvas id="etc-canvas" class="viz-canvas"></canvas>
         </div>
 
         <div class="card">
-          <h2 class="mint">Room Frequency Resonance &amp; Band RT60</h2>
+          <h2 class="mint">Frequency Response &amp; Band RT60</h2>
           <canvas id="freq-canvas" class="viz-canvas short"></canvas>
           <div id="band-bars" class="band-bars"></div>
-        </div>
-      </section>
-
-      <!-- TAB 3: PLAY SPACE -->
-      <section id="tab-live" class="tab-panel active">
-        <div id="quick-guide-card" class="guide-box">
-          <strong>Quick Start (2 Ways to Use):</strong>
-          <span><b>Play in a Space:</b> 1) Pick a site below · 2) Tap <b>Hold to Speak</b> (or <b>Voice / Chord</b>) — your real soundwaves travel &amp; bounce in 3D · 3) Drag the green <b>You</b> dot or switch <b>Seat A / B</b>.</span>
-          <span><b>Record Your Own Space:</b> Open the <b>Capture</b> tab, follow the 3-step placement diagram (with Bluetooth speaker or Clapperboard outdoors), then tap <b>Save Room</b>.</span>
-        </div>
-        <div class="card holo-card">
-          <div class="card-head">
-            <h2 class="cyan">3D Wavefront Field · Space Architecture</h2>
-            <span id="live-room-name" class="pill-badge">Warm Vocal Studio</span>
-          </div>
-          <div id="quick-room-chips" class="chip-row"></div>
-          <div id="space-provenance" class="provenance-line">Treated Tracking Room · Dry 0.34s Decay</div>
-          <div class="dims-bar">
-            <span class="label-sm">Room (m):</span>
-            <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
-            <label class="dim-field">W <input id="dim-w" type="number" min="1.5" max="80" step="0.1" value="3.0" /></label>
-            <label class="dim-field">H <input id="dim-h" type="number" min="1.8" max="60" step="0.1" value="2.5" /></label>
-            <span id="dim-modes-hint" class="muted-xs">f₁ = 48 / 57 Hz</span>
-          </div>
-          <div class="holo-stage">
-            <canvas id="holo-canvas" class="holo-canvas"></canvas>
-            <div class="holo-hud-top">
-              <span id="holo-telemetry" class="hud-chip">72×64 STFT · 96×96 WAVE</span>
-              <div class="hud-actions">
-                <button class="hud-btn" data-preset="Chord">♪ Chord</button>
-                <button class="hud-btn" data-preset="Snare">🥁 Snare</button>
-                <button class="hud-btn" data-preset="Voice">🎙 Voice</button>
-                <button id="btn-holo-pulse" class="hud-btn">⚡ Pulse</button>
-                <button id="btn-holo-reset" class="hud-btn">⟲ Reset</button>
-              </div>
-            </div>
-            <div id="holo-axis-caption" class="holo-hud-bottom">Spatial Wave Field (Room X × Z) · Real IR Decay &amp; Wall Reflections · Drag to orbit</div>
-          </div>
-          <div class="chip-row">
-            <button id="view-wave" class="chip selected">3D Room Waves</button>
-            <button id="ov-resonance" class="chip">Show Resonances</button>
-            <button id="ov-standing" class="chip">Show Standing Waves</button>
-            <button id="view-spectro" class="chip">3D Spectrogram</button>
-            <button id="spec-live" class="chip selected hidden">Live Flow</button>
-            <button id="spec-ir" class="chip hidden">Room IR</button>
-            <button id="layer-orbit" class="chip selected">Auto-Orbit</button>
-          </div>
-          <div id="standing-quick-bar" class="dims-bar hidden">
-            <span class="label-sm">Standing Mode:</span>
-            <div id="standing-quick-modes" class="chip-row"></div>
-            <button id="btn-quick-tone" class="hud-btn">▶ Play Tone</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 class="mint">3D Standing Position &amp; Two-Seat Staging (X · Y · Z)</h2>
-            <span id="live-state-pill" class="muted-xs">Idle</span>
-          </div>
-          <div class="dims-bar">
-            <span class="label-sm">Active Speaker:</span>
-            <button id="seat-a" class="chip selected">Seat A (Near)</button>
-            <button id="seat-b" class="chip">Seat B (Far)</button>
-            <button id="btn-swap-seats" class="hud-btn">⇄ Swap Speaker ↔ Listener</button>
-          </div>
-          <canvas id="floorplan-canvas" class="floorplan-canvas"></canvas>
-          <div class="muted-xs">Drag green YOU orb to move in room (Shift+drag or use Elevation slider for height) · Drag empty space to rotate 3D room.</div>
-          <div class="slider-row">
-            <span>Elevation</span>
-            <input id="sl-height" type="range" min="0.1" max="0.9" step="0.01" value="0.35" />
-            <span id="val-height" class="mono">35%</span>
-          </div>
-          <canvas id="live-output-canvas" class="viz-canvas short"></canvas>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 class="cyan">Live Transmission &amp; Audition</h2>
-            <span id="feedback-guard-badge" class="pill-badge amber-bg hidden">Feedback Guard Active</span>
-          </div>
-
-          <div class="audition-row">
-            <button class="btn-soft" data-preset="Chord">Chord</button>
-            <button class="btn-soft" data-preset="Snare">Snare</button>
-            <button class="btn-soft" data-preset="Voice">Voice</button>
-            <label class="btn-soft file-btn">
-              Load Audio
-              <input id="audio-file-input" type="file" accept="audio/*" hidden />
-            </label>
-          </div>
-          <div id="file-player-bar" class="file-bar hidden">
-            <span id="file-name" class="muted-xs"></span>
-            <button id="btn-stop-audio" class="link-btn danger">Stop</button>
-          </div>
-
-          <div class="live-mic-box">
-            <div class="card-head">
-              <div>
-                <strong>Live Mic Transmission</strong>
-                <div id="mic-mode-hint" class="amber-xs">Anti-feedback filter + auto-ducking enabled for speakers</div>
-              </div>
-              <input id="toggle-live-mic" type="checkbox" class="big-check" />
-            </div>
-            <div class="mode-row">
-              <button id="mode-speakers" class="chip selected">Speakers Safe (Guard)</button>
-              <button id="mode-headphones" class="chip">Headphones (Full Live)</button>
-            </div>
-            <button id="btn-hold-talk" class="btn btn-soft-full">Hold to Speak → Release to Hear Room Tail (Zero Feedback)</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="slider-row">
-            <span>Wet / Dry</span>
-            <input id="sl-wet" type="range" min="0" max="1" step="0.01" value="0.70" />
-            <span id="val-wet" class="mono">70%</span>
-          </div>
-          <div class="slider-row">
-            <span>Decay Scale</span>
-            <input id="sl-decay" type="range" min="0.35" max="1.35" step="0.01" value="1.0" />
-            <span id="val-decay" class="mono">100%</span>
-          </div>
-          <div class="slider-row">
-            <span>Wall Damping</span>
-            <input id="sl-damp" type="range" min="0" max="0.95" step="0.01" value="0.18" />
-            <span id="val-damp" class="mono">18%</span>
-          </div>
-          <div class="slider-row">
-            <span>Stereo Width</span>
-            <input id="sl-width" type="range" min="0" max="1" step="0.01" value="0.82" />
-            <span id="val-width" class="mono">82%</span>
-          </div>
-          <div class="slider-row">
-            <span>Room Tone</span>
-            <input id="sl-roomtone" type="range" min="0" max="1" step="0.01" value="0.35" />
-            <span id="val-roomtone" class="mono">35%</span>
-          </div>
-          <div class="io-row">
-            <button id="btn-record-take" class="btn btn-take">● Record Live Take (Mixed + Wet Stem)</button>
-          </div>
-          <div id="take-export-bar" class="save-bar hidden">
-            <div id="take-status-label" class="label-sm mint">Recorded take ready for DAW / NLE import</div>
-            <div class="io-row">
-              <button id="btn-dl-mixed" class="btn-soft">Download Mixed Take (.wav)</button>
-              <button id="btn-dl-wet" class="btn-soft">Download Wet-Only Stem (.wav)</button>
-            </div>
-          </div>
-          <div class="io-row">
-            <button id="btn-export-wav" class="btn btn-violet">Export .WAV IR</button>
-            <label class="btn btn-cyan file-btn" style="text-align:center;">
-              Import .WAV IR
-              <input id="ir-file-input" type="file" accept=".wav,audio/wav,audio/*" hidden />
-            </label>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 4: ROOMS -->
-      <section id="tab-rooms" class="tab-panel">
-        <div class="card">
-          <div class="card-head">
-            <h2 class="cyan">Acoustic Spaces &amp; Captures</h2>
-            <button id="btn-reset-presets" class="link-btn">Reset Presets</button>
-          </div>
-          <div class="inline-input-row">
-            <input id="new-room-name-rooms" class="text-input" type="text" placeholder="New room name (e.g. Garage, Studio)" />
-            <button id="btn-new-room-2" class="btn-soft">+ Create Room</button>
-          </div>
-          <div id="rooms-list" class="rooms-list"></div>
         </div>
       </section>
     </main>
 
     <nav class="tabbar">
-      <button class="tab-btn active" data-tab="live">1. Play Space</button>
-      <button class="tab-btn" data-tab="capture">2. Capture</button>
-      <button class="tab-btn" data-tab="dynamics">3. Analysis</button>
-      <button class="tab-btn" data-tab="rooms">4. Library</button>
+      <button class="tab-btn active" data-tab="spaces">1. Spaces</button>
+      <button class="tab-btn" data-tab="live">2. Live Play</button>
+      <button class="tab-btn" data-tab="capture">3. Capture</button>
+      <button class="tab-btn" data-tab="analysis">4. Analysis</button>
     </nav>
   </div>
 

@@ -141,6 +141,7 @@ uniform vec2 uHalfSize;
 uniform vec2 uSource;
 uniform vec2 uListener;
 uniform float uAlpha;
+uniform float uTime;
 uniform float uIsOutdoor;
 uniform float uModeExcite;
 uniform float uShowResonance;
@@ -196,8 +197,11 @@ void main() {
   vec2 np = clamp((vXZ + uHalfSize) / (2.0 * uHalfSize), 0.0, 1.0);
   if (uShowStanding > 0.5) {
     float pStand = evalStandFS(np);
-    vec3 stCol = mix(vec3(0.07, 0.06, 0.08), vec3(0.96, 0.70, 0.22), smoothstep(0.12, 0.92, pStand));
-    float stAlpha = clamp(0.20 + clamp(uStandingStrength, 0.0, 1.0) * 0.55 + uModeExcite * 0.20, 0.15, 0.85);
+    float nodal = abs(cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y));
+    float standField = clamp(pStand * 0.55 + nodal * (0.45 + 0.55 * uModeExcite), 0.0, 1.0);
+    float pulse = uModeExcite > 0.05 ? (0.75 + 0.25 * sin(uTime * 6.0)) : 1.0;
+    vec3 stCol = mix(vec3(0.06, 0.05, 0.06), vec3(0.98, 0.74, 0.24) * pulse, smoothstep(0.10, 0.90, standField));
+    float stAlpha = clamp(0.24 + clamp(uStandingStrength, 0.0, 1.0) * 0.52 + uModeExcite * 0.24, 0.18, 0.88);
     col = mix(col, stCol, stAlpha);
     float ring = 0.0;
     if (uStandSpot0.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot0.xy) - 0.045));
@@ -216,8 +220,8 @@ void main() {
     if (uResSpot1.w > 0.5) { float d1 = length(np - uResSpot1.xy); spotHot += exp(-d1 * d1 * 24.0) * uResSpot1.z; }
     if (uResSpot2.w > 0.5) { float d2 = length(np - uResSpot2.xy); spotHot += exp(-d2 * d2 * 24.0) * uResSpot2.z; }
     if (uResSpot3.w > 0.5) { float d3 = length(np - uResSpot3.xy); spotHot += exp(-d3 * d3 * 24.0) * uResSpot3.z; }
-    float resHot = clamp((boundaryHot * 0.75 + spotHot * 0.95) * (0.78 + uModeExcite * 0.65), 0.0, 1.0);
-    col = mix(col, vec3(0.86, 0.28, 0.16), resHot * 0.78);
+    float resHot = clamp((boundaryHot * 0.75 + spotHot * 0.95) * (0.55 + uModeExcite * 1.15), 0.0, 1.0);
+    col = mix(col, vec3(0.86, 0.28, 0.16), resHot * 0.82);
   }
 
   // Subtle contour rings in warm gold
@@ -314,6 +318,9 @@ export class HoloAcousticEngine {
     this.geometry = 'room';
     this.audioHist = new Float32Array(64 * 4);
     this.modeExcite = 0.0;
+    this.toneActive = false;
+    this.toneFreqHz = 110;
+    this.hasSessionIR = false;
     this.propScale = 2.8;
     this.sourceXZ = [-1.15, 0.0];
     this.listenerXZ = [0.25, 0.0];
@@ -467,6 +474,7 @@ export class HoloAcousticEngine {
   buildSpectrogramMesh(irSamples, sampleRate) {
     const spec = AcousticDSP.computeIRSpectrogram(irSamples, sampleRate, this.T, this.F);
     this.irGrid.set(spec.grid);
+    this.hasSessionIR = true;
     if (this.spectroSource === 'ir') {
       this.updateSpectrogramVertices(this.irGrid);
     } else {
@@ -531,6 +539,34 @@ export class HoloAcousticEngine {
 
   setViewMode(mode) {
     this.viewMode = mode;
+  }
+
+  setToneState(active, freqHz) {
+    this.toneActive = !!active;
+    this.toneFreqHz = Math.max(30, Number(freqHz) || 110);
+    if (this.toneActive) {
+      this.waveEnergy = Math.max(this.waveEnergy, 0.72);
+      this.modeExcite = Math.max(this.modeExcite, 0.75);
+    }
+  }
+
+  clearForNewCapture(spaceType = 'indoor') {
+    this.irGrid.fill(0);
+    this.liveGrid.fill(0);
+    this.blendGrid.fill(0);
+    this.audioHist.fill(0);
+    this.liveEnv.fill(0);
+    this.irEnv.fill(0.05);
+    this.waveEnergy = 0;
+    this.modeExcite = 0;
+    this.hasSessionIR = false;
+    this.isOutdoor = spaceType === 'outdoor';
+    this.geometry = this.isOutdoor ? 'canyon' : 'room';
+    this.roomHalf = [1.55, 1.35];
+    this.halfH = 0.65;
+    this.rt60 = 0.5;
+    this.updateSpectrogramVertices(this.liveGrid, -0.10);
+    this.specDirty = true;
   }
 
   setRoom(room, irLeft = null, sampleRate = 48000) {
@@ -766,7 +802,7 @@ export class HoloAcousticEngine {
     return rms * 0.65 + wave * (0.45 + rms);
   }
 
-  updateWaveMesh(sliceY, srcY, pulseAge, activeAmp) {
+  updateWaveMesh(sliceY, srcY, pulseAge, activeAmp, nowSec = 0) {
     const gl = this.gl;
     if (!gl) return;
     const W = this.W;
@@ -779,6 +815,17 @@ export class HoloAcousticEngine {
     const airAbs = this.isOutdoor ? 0.95 : (1.55 - wr * 1.30);
     const flRef = this.isOutdoor ? Math.max(0.32, wr * 0.72) : wr;
     const maxR = Math.max(hx, hz) * 1.15;
+
+    const nx = Math.max(1, this.standingMode[0]);
+    const ny = Math.max(1, this.standingMode[1]);
+    const visOmega = 4.5 + Math.min(1.0, Math.max(0, (this.toneFreqHz - 35) / 365)) * 8.5;
+    const modalOsc = Math.sin(nowSec * visOmega);
+    const floorY = -hh * 0.45;
+    const sliceFrac = (sliceY - floorY) / Math.max(0.2, hh * 1.65);
+    const slicePhase = Math.cos(sliceFrac * Math.PI);
+    const excite = Math.max(this.modeExcite, this.toneActive ? 0.85 : 0.0);
+    const standScale = this.isOutdoor ? 0.08 : 1.0;
+    const overlayGain = (this.showStanding || this.showResonance) ? 0.26 : 0.20;
 
     const maxPulseAge = Math.max(0.28, this.rt60 * 1.1);
     const hasShock = activeAmp >= 0.01 && pulseAge >= 0 && pulseAge <= maxPulseAge;
@@ -823,6 +870,7 @@ export class HoloAcousticEngine {
           }
         }
         const spVal = spDen > 0.001 ? spNum / spDen : 0.0;
+        const nodalPattern = Math.cos(nx * Math.PI * xNorm) * Math.cos(ny * Math.PI * zNorm);
 
         let f = 0;
         let sh = 0;
@@ -832,7 +880,7 @@ export class HoloAcousticEngine {
         const l0 = Math.hypot(px - sx, dyDirect, pz - sz);
         const lFl = Math.hypot(px - sx, dyFloor, pz - sz);
 
-        if (active > 0.004) {
+        if (active > 0.004 || this.toneActive) {
           f += this.sampleAudioHist(l0 / propScale) * Math.exp(-l0 * airAbs) / (1.0 + l0 * 0.75);
           f += this.sampleAudioHist(lFl / propScale) * flRef * Math.exp(-lFl * airAbs) / (1.0 + lFl * 0.75);
           if (!this.isOutdoor) {
@@ -846,14 +894,19 @@ export class HoloAcousticEngine {
             f += this.sampleAudioHist(l2 / propScale) * wr * Math.exp(-l2 * airAbs) / (1.0 + l2 * 0.8);
             f += this.sampleAudioHist(l3 / propScale) * wr * Math.exp(-l3 * airAbs) / (1.0 + l3 * 0.8);
             f += this.sampleAudioHist(l4 / propScale) * wr * Math.exp(-l4 * airAbs) / (1.0 + l4 * 0.8);
-            f += (spVal - 0.30) * (0.12 + wr * 0.88) * (0.25 + this.modeExcite * 1.15) * this.modeParams[0];
+            f += (spVal - 0.30) * (0.12 + wr * 0.88) * (0.25 + excite * 1.15) * this.modeParams[0];
           } else {
             const lBack = Math.abs(2.0 * maxR - l0);
             f += this.sampleAudioHist(lBack / propScale) * wr * Math.exp(-lBack * 0.45) / (1.0 + lBack * 0.65);
           }
           f *= (0.35 + env * 1.05) * (0.35 + active) * 0.15;
+          const standWave = nodalPattern * modalOsc * (0.45 + 0.55 * spVal)
+            * (0.28 + 0.72 * Math.abs(slicePhase))
+            * (0.25 + this.standingStrength * 0.95)
+            * (0.20 + wr * 0.80) * excite * standScale;
+          f += standWave * overlayGain;
         } else if (this.showStanding && !this.isOutdoor) {
-          f = (spVal - 0.35) * (0.014 + 0.042 * this.standingStrength);
+          f = (spVal * 0.5 + Math.abs(nodalPattern) * 0.5 - 0.35) * (0.018 + 0.045 * this.standingStrength);
         } else {
           f = (spVal - 0.35) * 0.002;
         }
@@ -953,7 +1006,7 @@ export class HoloAcousticEngine {
     // Sync wave energy envelope with live audio + room RT60 decay (calm when silent)
     const dt = this.lastRenderTime > 0 ? Math.min(0.1, Math.max(0.001, nowSec - this.lastRenderTime)) : 0.016;
     this.lastRenderTime = nowSec;
-    const liveRms = Math.min(1.2, this.audio[3] * 1.4);
+    const liveRms = Math.min(1.2, Math.max(this.audio[3] * 1.4, this.toneActive ? 0.65 : 0.0));
     if (liveRms > this.waveEnergy) {
       this.waveEnergy = this.waveEnergy * 0.4 + liveRms * 0.6;
     } else {
@@ -998,6 +1051,7 @@ export class HoloAcousticEngine {
       gl.uniform2fv(gl.getUniformLocation(this.waveProg, 'uSource'), this.sourceXZ);
       gl.uniform2fv(gl.getUniformLocation(this.waveProg, 'uListener'), this.listenerXZ);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uIsOutdoor'), this.isOutdoor ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uTime'), nowSec);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uModeExcite'), this.modeExcite);
       gl.uniform3fv(gl.getUniformLocation(this.waveProg, 'uEye'), eye);
       gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uShowResonance'), this.showResonance ? 1.0 : 0.0);
@@ -1016,7 +1070,7 @@ export class HoloAcousticEngine {
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.waveIdxBuf);
       slices.forEach(([sliceY, alpha], idx) => {
-        this.updateWaveMesh(sliceY, srcY, pulseAge, activeAmp);
+        this.updateWaveMesh(sliceY, srcY, pulseAge, activeAmp, nowSec);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.wavePosBuf);
         gl.enableVertexAttribArray(pLoc);
@@ -1064,8 +1118,9 @@ export class HoloAcousticEngine {
         if (this.spectroSource === 'ir') {
           this.updateSpectrogramVertices(this.irGrid, -0.10);
         } else {
+          const irMix = this.hasSessionIR ? 0.22 : 0.0;
           for (let i = 0; i < this.blendGrid.length; i++) {
-            this.blendGrid[i] = Math.min(1.0, this.irGrid[i] * 0.22 + this.liveGrid[i] * 0.95);
+            this.blendGrid[i] = Math.min(1.0, this.irGrid[i] * irMix + this.liveGrid[i] * 0.95);
           }
           this.updateSpectrogramVertices(this.blendGrid, -0.10);
         }
