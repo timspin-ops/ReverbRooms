@@ -38,12 +38,12 @@ varying vec3 vNorm;
 varying vec3 vMeta;
 
 vec3 thermalRamp(float v) {
-  vec3 c0 = vec3(0.06, 0.05, 0.04); // Warm obsidian floor
-  vec3 c1 = vec3(0.28, 0.16, 0.09); // Umber bronze
-  vec3 c2 = vec3(0.76, 0.45, 0.16); // Acoustic brass
-  vec3 c3 = vec3(0.92, 0.68, 0.26); // Antique gold
-  vec3 c4 = vec3(0.82, 0.30, 0.18); // Terracotta accent
-  vec3 c5 = vec3(0.98, 0.90, 0.72); // Pale ivory peak
+  vec3 c0 = vec3(0.07, 0.09, 0.13); // Deep slate floor
+  vec3 c1 = vec3(0.12, 0.52, 0.62); // High-contrast teal
+  vec3 c2 = vec3(0.95, 0.65, 0.16); // Warm amber
+  vec3 c3 = vec3(0.96, 0.34, 0.24); // Signal coral
+  vec3 c4 = vec3(1.00, 0.80, 0.38); // Bright gold
+  vec3 c5 = vec3(1.00, 0.96, 0.86); // Clean ivory peak
   if (v < 0.20) return mix(c0, c1, v / 0.20);
   if (v < 0.42) return mix(c1, c2, (v - 0.20) / 0.22);
   if (v < 0.65) return mix(c2, c3, (v - 0.42) / 0.23);
@@ -183,32 +183,37 @@ void main() {
   float diff = max(dot(N, L), 0.15);
   float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.65;
 
-  // Color constructive wavefront crests in molten brass/ivory, troughs in deep terracotta
-  float normH = clamp(vHeight * 8.5, -1.0, 1.0);
-  vec3 cNeg = vec3(0.38, 0.13, 0.09);
-  vec3 cZero = vec3(0.08, 0.075, 0.065);
-  vec3 cPos = vec3(0.92, 0.62, 0.24);
-  vec3 cShock = vec3(0.98, 0.86, 0.52);
+  // Color constructive wavefront crests in warm amber/ivory, troughs in crisp cyan-teal
+  float normH = clamp(vHeight * 11.5, -1.0, 1.0);
+  vec3 cNeg = vec3(0.12, 0.76, 0.78);
+  vec3 cZero = vec3(0.09, 0.11, 0.15);
+  vec3 cPos = vec3(1.00, 0.72, 0.22);
+  vec3 cShock = vec3(1.00, 0.96, 0.84);
 
   vec3 col = normH >= 0.0 ? mix(cZero, cPos, normH) : mix(cZero, cNeg, -normH);
-  col = mix(col, cShock, clamp(vShock * 0.85, 0.0, 1.0));
-  col = col * (0.45 + diff * 0.8) + vec3(spec);
+  col = mix(col, cShock, clamp(vShock * 0.90, 0.0, 1.0));
+  col = col * (0.48 + diff * 0.82) + vec3(spec);
 
   vec2 np = clamp((vXZ + uHalfSize) / (2.0 * uHalfSize), 0.0, 1.0);
+  float gx = abs(fract(np.x * 4.0) - 0.5);
+  float gz = abs(fract(np.y * 4.0) - 0.5);
+  float gridLine = 1.0 - smoothstep(0.0, 0.045, min(gx, gz));
+  col = mix(col, vec3(0.24, 0.30, 0.40), gridLine * 0.22);
+
   if (uShowStanding > 0.5) {
     float pStand = evalStandFS(np);
     float nodal = abs(cos(uStandingMode.x * 3.14159 * np.x) * cos(uStandingMode.y * 3.14159 * np.y));
     float standField = clamp(pStand * 0.55 + nodal * (0.45 + 0.55 * uModeExcite), 0.0, 1.0);
-    float pulse = uModeExcite > 0.05 ? (0.75 + 0.25 * sin(uTime * 6.0)) : 1.0;
-    vec3 stCol = mix(vec3(0.06, 0.05, 0.06), vec3(0.98, 0.74, 0.24) * pulse, smoothstep(0.10, 0.90, standField));
-    float stAlpha = clamp(0.24 + clamp(uStandingStrength, 0.0, 1.0) * 0.52 + uModeExcite * 0.24, 0.18, 0.88);
+    float pulse = uModeExcite > 0.05 ? (0.78 + 0.22 * sin(uTime * 6.0)) : 1.0;
+    vec3 stCol = mix(vec3(0.07, 0.09, 0.12), vec3(1.00, 0.76, 0.18) * pulse, smoothstep(0.10, 0.88, standField));
+    float stAlpha = clamp(0.28 + clamp(uStandingStrength, 0.0, 1.0) * 0.52 + uModeExcite * 0.24, 0.20, 0.90);
     col = mix(col, stCol, stAlpha);
     float ring = 0.0;
     if (uStandSpot0.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot0.xy) - 0.045));
     if (uStandSpot1.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot1.xy) - 0.045));
     if (uStandSpot2.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot2.xy) - 0.045));
     if (uStandSpot3.w > 0.5) ring += 1.0 - smoothstep(0.006, 0.022, abs(length(np - uStandSpot3.xy) - 0.045));
-    col = mix(col, vec3(0.96, 0.88, 0.68), clamp(ring, 0.0, 0.9));
+    col = mix(col, vec3(1.00, 0.94, 0.78), clamp(ring, 0.0, 0.92));
   }
   if (uShowResonance > 0.5) {
     vec2 wallDist = min(np, 1.0 - np);
@@ -220,24 +225,24 @@ void main() {
     if (uResSpot1.w > 0.5) { float d1 = length(np - uResSpot1.xy); spotHot += exp(-d1 * d1 * 24.0) * uResSpot1.z; }
     if (uResSpot2.w > 0.5) { float d2 = length(np - uResSpot2.xy); spotHot += exp(-d2 * d2 * 24.0) * uResSpot2.z; }
     if (uResSpot3.w > 0.5) { float d3 = length(np - uResSpot3.xy); spotHot += exp(-d3 * d3 * 24.0) * uResSpot3.z; }
-    float resHot = clamp((boundaryHot * 0.75 + spotHot * 0.95) * (0.55 + uModeExcite * 1.15), 0.0, 1.0);
-    col = mix(col, vec3(0.86, 0.28, 0.16), resHot * 0.82);
+    float resHot = clamp((boundaryHot * 0.75 + spotHot * 0.95) * (0.58 + uModeExcite * 1.15), 0.0, 1.0);
+    col = mix(col, vec3(0.96, 0.32, 0.28), resHot * 0.84);
   }
 
-  // Subtle contour rings in warm gold
+  // Subtle contour rings
   float iso = abs(fract(vHeight * 24.0) - 0.5);
-  col += vec3(0.88, 0.65, 0.30) * (1.0 - smoothstep(0.0, 0.09, iso)) * 0.22;
+  col += vec3(0.95, 0.72, 0.28) * (1.0 - smoothstep(0.0, 0.09, iso)) * 0.20;
 
-  // Source (Brass Gold) & Listener (Verdigris) glowing markers directly on the surface
+  // Source (Gold) & Listener (Emerald) markers directly on the surface
   float dSrc = length(vXZ - uSource);
   float srcRing = 1.0 - smoothstep(0.01, 0.045, abs(dSrc - 0.13));
   float srcCore = 1.0 - smoothstep(0.0, 0.065, dSrc);
-  col = mix(col, vec3(0.95, 0.70, 0.28), clamp(srcRing + srcCore * 0.8, 0.0, 1.0));
+  col = mix(col, vec3(1.0, 0.78, 0.25), clamp(srcRing + srcCore * 0.85, 0.0, 1.0));
 
   float dLst = length(vXZ - uListener);
   float lstRing = 1.0 - smoothstep(0.01, 0.045, abs(dLst - 0.15));
   float lstCore = 1.0 - smoothstep(0.0, 0.07, dLst);
-  col = mix(col, vec3(0.36, 0.72, 0.56), clamp(lstRing + lstCore * 0.85, 0.0, 1.0));
+  col = mix(col, vec3(0.20, 0.85, 0.52), clamp(lstRing + lstCore * 0.88, 0.0, 1.0));
 
   // Crisp perimeter border fade
   vec2 edge = abs(vXZ) / uHalfSize;
@@ -297,7 +302,9 @@ export class HoloAcousticEngine {
 
     this.T = 72;
     this.F = 64;
-    this.W = 48;
+    this.W = 32;
+    this.paused = false;
+    this.lastFrameMs = 0;
     this.irGrid = new Float32Array(this.T * this.F);
     this.liveGrid = new Float32Array(this.T * this.F);
     this.blendGrid = new Float32Array(this.T * this.F);
@@ -388,7 +395,7 @@ export class HoloAcousticEngine {
     this.lineProg = this.link(LINE_VS, LINE_FS);
     this.lineBuf = gl.createBuffer();
 
-    // 48x48 CPU-evaluated real-time propagating wavefront buffers
+    // 32x32 CPU-evaluated real-time propagating wavefront buffers (preallocated for bufferSubData)
     const W = this.W;
     const waveIdx = new Uint16Array((W - 1) * (W - 1) * 6);
     let ptr = 0;
@@ -400,8 +407,14 @@ export class HoloAcousticEngine {
       }
     }
     this.wavePosBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.wavePosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.wavePosArr.byteLength, gl.DYNAMIC_DRAW);
     this.waveNormBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.waveNormBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.waveNormArr.byteLength, gl.DYNAMIC_DRAW);
     this.waveMetaBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.waveMetaBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.waveMetaArr.byteLength, gl.DYNAMIC_DRAW);
     this.waveIdxBuf = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.waveIdxBuf);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, waveIdx, gl.STATIC_DRAW);
@@ -957,16 +970,19 @@ export class HoloAcousticEngine {
     }
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.wavePosBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, pos);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.waveNormBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, norm, gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, norm);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.waveMetaBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, meta, gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, meta);
   }
 
   render(nowSec) {
     const gl = this.gl;
-    if (!gl) return;
+    if (!gl || this.paused) return;
+    const nowMs = nowSec * 1000;
+    if (nowMs - this.lastFrameMs < 32) return;
+    this.lastFrameMs = nowMs;
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -994,7 +1010,7 @@ export class HoloAcousticEngine {
     const mvp = mat4Mul(proj, view);
 
     gl.viewport(0, 0, w, h);
-    gl.clearColor(0.051, 0.047, 0.039, 1.0);
+    gl.clearColor(0.043, 0.055, 0.078, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
 
@@ -1028,15 +1044,12 @@ export class HoloAcousticEngine {
         : Math.min(1.0, this.irEnv[i] * 0.45 + slicePeak * 0.75);
     }
 
-    // 1. Render True 3D Volumetric Room Wave Field (X * Y * Z) + 3D Room Architecture Lines
+    // 1. Render Crisp 3D Hero Wave Surface at Listener Height + Full 3D Room Architecture Lines
     if (this.viewMode === 'wave') {
       const floorY = -this.halfH * 0.45;
       const ceilY = floorY + this.halfH * 1.65;
       const srcY = floorY + (ceilY - floorY) * this.sourceYNorm;
       const lstY = floorY + (ceilY - floorY) * this.elevationBoost;
-      const slices = this.isOutdoor
-        ? [[floorY, 0.34], [lstY, 0.88]]
-        : [[floorY, 0.26], [lstY, 0.84], [ceilY * 0.92, 0.24]];
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1069,26 +1082,24 @@ export class HoloAcousticEngine {
       gl.uniform4fv(gl.getUniformLocation(this.waveProg, 'uStandSpot3'), this.standSpots[3]);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.waveIdxBuf);
-      slices.forEach(([sliceY, alpha], idx) => {
-        this.updateWaveMesh(sliceY, srcY, pulseAge, activeAmp, nowSec);
+      this.updateWaveMesh(lstY, srcY, pulseAge, activeAmp, nowSec);
 
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.wavePosBuf);
-        gl.enableVertexAttribArray(pLoc);
-        gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.wavePosBuf);
+      gl.enableVertexAttribArray(pLoc);
+      gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
 
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.waveNormBuf);
-        gl.enableVertexAttribArray(nLoc);
-        gl.vertexAttribPointer(nLoc, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.waveNormBuf);
+      gl.enableVertexAttribArray(nLoc);
+      gl.vertexAttribPointer(nLoc, 3, gl.FLOAT, false, 0, 0);
 
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.waveMetaBuf);
-        gl.enableVertexAttribArray(mLoc);
-        gl.vertexAttribPointer(mLoc, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.waveMetaBuf);
+      gl.enableVertexAttribArray(mLoc);
+      gl.vertexAttribPointer(mLoc, 2, gl.FLOAT, false, 0, 0);
 
-        gl.depthMask(idx === 0);
-        gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), alpha);
-        gl.drawElements(gl.TRIANGLES, this.waveIdxCount, gl.UNSIGNED_SHORT, 0);
-      });
       gl.depthMask(true);
+      gl.uniform1f(gl.getUniformLocation(this.waveProg, 'uAlpha'), 0.96);
+      gl.drawElements(gl.TRIANGLES, this.waveIdxCount, gl.UNSIGNED_SHORT, 0);
+
       gl.disableVertexAttribArray(pLoc);
       gl.disableVertexAttribArray(nLoc);
       gl.disableVertexAttribArray(mLoc);

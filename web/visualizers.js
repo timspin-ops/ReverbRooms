@@ -760,7 +760,7 @@ export function drawPlacementGuide(canvas, mode = 'Center', rigMode = 'pc', anch
   ctx.textAlign = 'center';
   ctx.fillText('NEXT ROOM', rx + rw + alcoveW * 0.5, ry + rh * 0.14);
   ctx.textAlign = 'left';
-  ctx.fillText('ROOM FLOORPLAN (Drag your fixed Mic/Speaker)', rx + 6, ry - 8);
+  ctx.fillText('FIXED PLACEMENT GUIDE', rx + 6, ry - 8);
 
   const solved = computeAutoPlacement(anchor, mode, rigMode);
   const toPx = (pt) => ({ x: rx + pt.x * rw, y: ry + pt.y * rh });
@@ -815,15 +815,6 @@ export function drawPlacementGuide(canvas, mode = 'Center', rigMode = 'pc', anch
   ctx.beginPath();
   ctx.moveTo(mic.x, mic.y);
   ctx.lineTo(mic.x + Math.cos(solved.micAngle) * 30, mic.y + Math.sin(solved.micAngle) * 30);
-  ctx.stroke();
-  ctx.restore();
-
-  // Highlight draggable fixed anchor ring
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.setLineDash([3, 3]);
-  ctx.beginPath();
-  ctx.arc(anchPx.x, anchPx.y, 19, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 

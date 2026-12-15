@@ -2,8 +2,8 @@ import { AcousticDSP, ROOM_PRESETS } from './dsp.js';
 import {
   drawWaterfall3D, drawETCRadar, drawFrequencyResonance,
   Floorplan3DStage, drawLiveOutputMeter, drawCaptureComparison,
-  drawPlacementGuide, placementCanvasToAnchor, computeAutoPlacement,
-  drawArchitecturalSplash, drawStandingWaveMap, drawLiveAbsorptionHistory
+  drawPlacementGuide, computeAutoPlacement,
+  drawStandingWaveMap, drawLiveAbsorptionHistory
 } from './visualizers.js';
 import { HoloAcousticEngine } from './holo3d.js';
 
@@ -43,12 +43,11 @@ const state = {
   stereoWidth: 0.82,
   wetMix: 0.70,
   isLiveMic: false,
-  speakerSafeMode: true,
+  speakerSafeMode: false,
   isPlayingAudio: false,
   outputLevel: 0,
   activeTab: 'spaces',
   guideOpen: false,
-  splashVisible: true,
   resFreqHz: 110,
   resWarble: false,
   resRunning: false,
@@ -90,13 +89,8 @@ let liveMicSource = null;
 let liveMicGain = null;
 let liveMicAnalyser = null;
 let liveMicWaveBins = null;
-let feedbackGuardTimer = null;
 let workletLoaded = false;
 
-let holdRecStream = null;
-let holdRecSrc = null;
-let holdRecNode = null;
-let holdChunks = [];
 let holoEngine = null;
 let captureHolo = null;
 let floorplan3D = null;
@@ -340,7 +334,12 @@ function loadStore() {
 
 async function ensureAudioGraph() {
   if (!audioCtx) {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    try {
+      audioCtx = new AudioCtx({ latencyHint: 'interactive' });
+    } catch {
+      audioCtx = new AudioCtx();
+    }
     convolverNode = audioCtx.createConvolver();
     convolverNode.normalize = false;
     wetGain = audioCtx.createGain();
@@ -911,53 +910,30 @@ async function setLiveMic(enabled) {
   if (enabled) {
     try {
       if (state.resRunning) stopResonanceTuner();
-      state.liveMicStatus = 'Requesting microphone...';
+      state.liveMicStatus = 'Starting mic...';
       renderUI();
       await ensureAudioGraph();
       if (audioCtx.state === 'suspended') await audioCtx.resume();
-      liveMicStream = await getRawMicStream(state.speakerSafeMode);
+
+      const useEchoCancel = state.speakerSafeMode;
+      liveMicStream = await getRawMicStream(useEchoCancel);
       liveMicSource = audioCtx.createMediaStreamSource(liveMicStream);
       liveMicGain = audioCtx.createGain();
-      liveMicGain.gain.value = state.speakerSafeMode ? 1.15 : 1.35;
+      liveMicGain.gain.value = useEchoCancel ? 0.85 : 1.15;
 
       liveMicAnalyser = audioCtx.createAnalyser();
       liveMicAnalyser.fftSize = 512;
       liveMicWaveBins = new Uint8Array(liveMicAnalyser.fftSize);
-      const bins = new Uint8Array(liveMicAnalyser.frequencyBinCount);
 
-      if (state.speakerSafeMode) {
+      if (useEchoCancel) {
         const hp = audioCtx.createBiquadFilter();
         hp.type = 'highpass';
-        hp.frequency.value = 90;
-
-        const comp = audioCtx.createDynamicsCompressor();
-        comp.threshold.value = -14;
-        comp.knee.value = 8;
-        comp.ratio.value = 4;
+        hp.frequency.value = 95;
 
         liveMicSource.connect(hp);
-        hp.connect(comp);
-        comp.connect(liveMicAnalyser);
-        comp.connect(liveMicGain);
+        hp.connect(liveMicAnalyser);
+        hp.connect(liveMicGain);
         liveMicGain.connect(masterBus);
-
-        // Howl / feedback detector: looks for narrowband resonance spike and auto-ducks
-        feedbackGuardTimer = setInterval(() => {
-          if (!liveMicAnalyser || !liveMicGain) return;
-          liveMicAnalyser.getByteFrequencyData(bins);
-          let peak = 0, sum = 0;
-          for (let i = 4; i < bins.length; i++) { sum += bins[i]; if (bins[i] > peak) peak = bins[i]; }
-          const avg = sum / Math.max(1, bins.length - 4);
-          const howling = peak > 205 && peak > avg * 5.0;
-          const badge = el('feedback-guard-badge');
-          if (howling) {
-            liveMicGain.gain.setTargetAtTime(0.25, audioCtx.currentTime, 0.03);
-            if (badge) badge.classList.remove('hidden');
-          } else {
-            liveMicGain.gain.setTargetAtTime(1.15, audioCtx.currentTime, 0.16);
-            if (badge) badge.classList.add('hidden');
-          }
-        }, 70);
       } else {
         liveMicSource.connect(liveMicAnalyser);
         liveMicSource.connect(liveMicGain);
@@ -966,15 +942,13 @@ async function setLiveMic(enabled) {
 
       state.isLiveMic = true;
       state.isPlayingAudio = true;
-      state.liveMicStatus = state.speakerSafeMode ? 'Live — Echo Guard active' : 'Live — speak now (Headphones)';
+      state.liveMicStatus = useEchoCancel ? 'Live (Speakers Echo Cancel)' : 'Live (Headphones)';
     } catch (err) {
       state.isLiveMic = false;
       state.isPlayingAudio = Boolean(activeFileSource);
       state.liveMicStatus = `Mic error: ${err.message || err}`;
     }
   } else {
-    if (feedbackGuardTimer) { clearInterval(feedbackGuardTimer); feedbackGuardTimer = null; }
-    el('feedback-guard-badge')?.classList.add('hidden');
     if (liveMicSource) { try { liveMicSource.disconnect(); } catch {} liveMicSource = null; }
     if (liveMicGain) { try { liveMicGain.disconnect(); } catch {} liveMicGain = null; }
     if (liveMicStream) { liveMicStream.getTracks().forEach((t) => t.stop()); liveMicStream = null; }
@@ -986,49 +960,6 @@ async function setLiveMic(enabled) {
     state.liveMicStatus = 'Off';
   }
   renderUI();
-}
-
-async function startHoldTalk() {
-  if (holdRecStream) return;
-  try {
-    await ensureWorklet();
-    holdChunks = [];
-    holdRecStream = await getRawMicStream(false);
-    holdRecSrc = audioCtx.createMediaStreamSource(holdRecStream);
-    holdRecNode = new AudioWorkletNode(audioCtx, 'recorder-processor');
-    holdRecNode.port.onmessage = (e) => holdChunks.push(e.data);
-    holdRecSrc.connect(holdRecNode);
-    el('btn-hold-talk').classList.add('holding');
-    el('btn-hold-talk').textContent = 'Listening... Release to Hear Room Tail';
-  } catch (err) {
-    state.status = `Mic error: ${err.message}`;
-  }
-}
-
-function stopHoldTalk() {
-  if (!holdRecStream) return;
-  el('btn-hold-talk').classList.remove('holding');
-  el('btn-hold-talk').textContent = 'Hold to Speak → Release to Hear Room Tail (Zero Feedback)';
-  try { holdRecSrc.disconnect(); holdRecNode.disconnect(); } catch {}
-  holdRecStream.getTracks().forEach((t) => t.stop());
-  holdRecStream = null;
-
-  const totalLen = holdChunks.reduce((a, c) => a + c.length, 0);
-  if (totalLen > 1024 && audioCtx && masterBus) {
-    const voice = new Float32Array(totalLen);
-    let off = 0;
-    for (const c of holdChunks) { voice.set(c, off); off += c.length; }
-    const buf = audioCtx.createBuffer(1, voice.length, audioCtx.sampleRate);
-    buf.copyToChannel(voice, 0);
-    const src = audioCtx.createBufferSource();
-    src.buffer = buf;
-    src.connect(masterBus);
-    state.isPlayingAudio = true;
-    if (holoEngine) holoEngine.triggerPulse(1.3);
-    src.onended = () => { state.isPlayingAudio = state.isLiveMic || Boolean(activeFileSource); };
-    src.start();
-  }
-  holdChunks = [];
 }
 
 async function toggleWaveTone() {
@@ -1249,9 +1180,6 @@ function renderUI() {
   ensureRoomHydrated(room);
   const roomName = room ? room.name : 'No Space';
   if (el('active-room-pill')) el('active-room-pill').textContent = roomName;
-  if (el('platform-badge')) {
-    el('platform-badge').textContent = window.webkit?.messageHandlers?.shareWav ? 'iOS Studio' : 'PC Studio';
-  }
 
   // Synced grouped Space dropdowns on Screens 1, 2, and 4
   populateSpaceSelect(el('space-select'), room?.id);
@@ -1262,12 +1190,11 @@ function renderUI() {
     ? (room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length).toFixed(2)
     : '0.00';
 
-  if (el('space-summary-title')) el('space-summary-title').textContent = roomName;
   if (el('space-summary-badge')) {
     el('space-summary-badge').textContent = `${room?.acousticTag || 'Space'} · ${avgRoomRT}s RT60`;
   }
   if (el('space-summary-desc')) {
-    el('space-summary-desc').textContent = room?.provenance || `${room?.acousticTag || 'Space'} · Captured Acoustic Profile`;
+    el('space-summary-desc').textContent = room?.provenance || `${room?.acousticTag || 'Space'} · Acoustic Profile`;
   }
   if (el('btn-delete-selected-space')) {
     el('btn-delete-selected-space').classList.toggle('hidden', !room || Boolean(room.isDemo));
@@ -1276,12 +1203,14 @@ function renderUI() {
 
   // Live Mic UI
   if (el('btn-live-mic')) {
-    el('btn-live-mic').textContent = state.isLiveMic ? '■ Stop Live Mic Stream' : '🎙 Start Live Mic Stream';
+    el('btn-live-mic').textContent = state.isLiveMic ? 'Stop Live Stream' : 'Start Live Stream';
     el('btn-live-mic').classList.toggle('live-on', state.isLiveMic);
   }
   if (el('live-mic-status')) {
     el('live-mic-status').textContent = state.liveMicStatus || (state.isLiveMic ? 'Live' : 'Off');
   }
+  if (el('mode-headphones')) el('mode-headphones').classList.toggle('selected', !state.speakerSafeMode);
+  if (el('mode-speakers')) el('mode-speakers').classList.toggle('selected', state.speakerSafeMode);
 
   // Capture session status (isolated from selected playback space)
   if (el('orb-title')) {
@@ -1296,17 +1225,17 @@ function renderUI() {
   el('btn-calibrate').disabled = state.isRecording;
   el('btn-capture-spot').disabled = state.isRecording;
   el('btn-capture-spot').textContent = state.captureMode === 'transient'
-    ? `Arm "${state.selectedSpot.name}" Clap / Slate`
-    : (state.captureMode === 'ping' ? `Capture "${state.selectedSpot.name}" Ping` : `Capture "${state.selectedSpot.name}" Sweep`);
+    ? `Arm "${state.selectedSpot.name}" Clap`
+    : (state.captureMode === 'ping' ? `Record "${state.selectedSpot.name}" Ping` : `Record "${state.selectedSpot.name}"`);
   if (el('btn-room-tone')) el('btn-room-tone').disabled = state.isRecording;
   if (el('room-tone-badge')) el('room-tone-badge').classList.toggle('hidden', !(state.sessionRoomTone?.length));
   const spType = state.spaceType;
   if (el('space-indoor')) el('space-indoor').classList.toggle('selected', spType !== 'outdoor');
   if (el('space-outdoor')) el('space-outdoor').classList.toggle('selected', spType === 'outdoor');
   if (el('capture-guide-box')) {
-    el('capture-guide-box').innerHTML = spType === 'outdoor'
-      ? '<strong>Outdoor 3-Step Capture:</strong> 1) Skip Step 1 or select <b>Clap / Slate</b> in Mic/Signal · 2) Record Near &amp; Far Cliff spots · 3) Name &amp; save to hear it live.'
-      : '<strong>Indoor 3-Step Capture:</strong> 1) Optional near-field speaker calibration · 2) Capture <b>Center</b>, <b>Corner</b> or <b>High</b> spots · 3) Name &amp; save your new space.';
+    el('capture-guide-box').textContent = spType === 'outdoor'
+      ? 'Outdoor: Pick Clap / Slate in Mic & Signal Settings, record 1-2 spots, then Save & Play.'
+      : 'Indoor: Optional Step 1 calibration, record Center or Corner spots, then Name & Save.';
   }
   if (el('seat-a')) el('seat-a').classList.toggle('selected', state.activeSeat === 'A');
   if (el('seat-b')) el('seat-b').classList.toggle('selected', state.activeSeat === 'B');
@@ -1315,7 +1244,7 @@ function renderUI() {
   if (el('sl-roomtone')) el('sl-roomtone').value = String(state.roomToneMix);
   if (el('val-roomtone')) el('val-roomtone').textContent = `${Math.round(state.roomToneMix * 100)}%`;
   if (el('btn-record-take')) {
-    el('btn-record-take').textContent = state.isRecordingTake ? '■ Stop Recording Take' : '● Record Live Take (Mixed + Wet Stem)';
+    el('btn-record-take').textContent = state.isRecordingTake ? 'Stop Recording Take' : 'Record Live Take (Mixed + Wet Stem)';
     el('btn-record-take').classList.toggle('recording', state.isRecordingTake);
   }
   if (el('take-export-bar')) {
@@ -1376,7 +1305,7 @@ function renderUI() {
       ? `Baseline STD (${state.calibration.speakerName}) calibrated · Comparing new spots against STD.`
       : 'No STD calibration yet (using flat 0 dB reference) — run Step 1 for hardware baseline.';
   }
-  if (state.activeTab === 'capture' && el('capture-compare-canvas')) {
+  if (state.activeTab === 'capture' && el('capture-compare-drawer')?.open && el('capture-compare-canvas')) {
     drawCaptureComparison(el('capture-compare-canvas'), state.calibration, compareSpots, state.compareMode);
   }
   const deltaGrid = el('spot-delta-cards');
@@ -1461,7 +1390,7 @@ function renderUI() {
   }
 
   if (room) {
-    el('holo-telemetry').textContent = `48×48 WAVE · RT60 ${avgRoomRT}s`;
+    el('holo-telemetry').textContent = `32x32 WAVE · RT60 ${avgRoomRT}s`;
 
     const dims = getRoomDims(room);
     if (el('dim-l') && document.activeElement !== el('dim-l')) el('dim-l').value = dims.l.toFixed(1);
@@ -1491,8 +1420,12 @@ function renderUI() {
     if (bar) bar.classList.toggle('hidden', !(state.showStandingWaves || state.showResonances));
     if (el('btn-quick-tone')) {
       const previewOn = state.resRunning && state.toneMode === 'preview';
-      el('btn-quick-tone').textContent = previewOn ? '■ Stop Tone' : '▶ Play Tone';
+      el('btn-quick-tone').textContent = previewOn ? 'Stop Tone' : 'Play Tone';
       el('btn-quick-tone').classList.toggle('selected', previewOn);
+    }
+    if (el('btn-pause-3d') && holoEngine) {
+      el('btn-pause-3d').textContent = holoEngine.paused ? 'Resume 3D' : 'Pause 3D';
+      el('btn-pause-3d').classList.toggle('selected', holoEngine.paused);
     }
   }
 
@@ -1566,17 +1499,15 @@ function bindEvents() {
     renderUI();
   };
 
-  const dismissSplash = () => {
-    if (!state.splashVisible) return;
-    state.splashVisible = false;
-    const ov = el('splash-overlay');
-    if (ov) {
-      ov.classList.add('fade-out');
-      setTimeout(() => { ov.style.display = 'none'; }, 480);
-    }
+  if (el('btn-pause-3d')) el('btn-pause-3d').onclick = () => {
+    if (!holoEngine) return;
+    holoEngine.paused = !holoEngine.paused;
+    renderUI();
   };
-  el('btn-enter-studio').onclick = dismissSplash;
-  setTimeout(dismissSplash, 2600);
+
+  if (el('capture-compare-drawer')) {
+    el('capture-compare-drawer').ontoggle = () => renderUI();
+  }
 
   if (el('btn-toggle-guide')) {
     el('btn-toggle-guide').onclick = () => {
@@ -1675,21 +1606,16 @@ function bindEvents() {
     state.speakerSafeMode = true;
     el('mode-speakers').classList.add('selected');
     el('mode-headphones').classList.remove('selected');
-    el('mic-mode-hint').textContent = 'Anti-feedback filter + auto-ducking enabled for speakers';
+    el('mic-mode-hint').textContent = 'Speakers mode turns on browser echo cancellation.';
     if (state.isLiveMic) setLiveMic(false).then(() => setLiveMic(true));
   };
   el('mode-headphones').onclick = () => {
     state.speakerSafeMode = false;
     el('mode-headphones').classList.add('selected');
     el('mode-speakers').classList.remove('selected');
-    el('mic-mode-hint').textContent = 'Full raw mic transmission — wear headphones!';
+    el('mic-mode-hint').textContent = 'Headphones mode sends clean audio with zero echo chopping.';
     if (state.isLiveMic) setLiveMic(false).then(() => setLiveMic(true));
   };
-
-  const holdBtn = el('btn-hold-talk');
-  holdBtn.onpointerdown = startHoldTalk;
-  holdBtn.onpointerup = stopHoldTalk;
-  holdBtn.onpointercancel = stopHoldTalk;
 
   const bindSlider = (id, valId, key, affectsIR = true) => {
     el(id).oninput = (e) => {
@@ -1903,20 +1829,6 @@ function bindEvents() {
     syncConvolverIR();
     saveStore();
   });
-
-  // Draggable fixed PC Mic / BT Speaker anchor inside the placement guide
-  const pc = el('placement-canvas');
-  let dragAnchor = false;
-  pc.onpointerdown = (e) => {
-    dragAnchor = true;
-    pc.setPointerCapture(e.pointerId);
-    state.anchorPos = placementCanvasToAnchor(pc, e.clientX, e.clientY);
-  };
-  pc.onpointermove = (e) => {
-    if (dragAnchor) state.anchorPos = placementCanvasToAnchor(pc, e.clientX, e.clientY);
-  };
-  pc.onpointerup = () => { dragAnchor = false; };
-  pc.onpointercancel = () => { dragAnchor = false; };
 }
 
 function startAnimationLoop() {
@@ -1931,10 +1843,6 @@ function startAnimationLoop() {
         sum += v * v;
       }
       state.outputLevel = Math.sqrt(sum / outWaveBins.length);
-    }
-
-    if (state.splashVisible && el('splash-canvas')) {
-      drawArchitecturalSplash(el('splash-canvas'), t);
     }
 
     if (state.activeTab === 'analysis') {
@@ -2007,9 +1915,10 @@ function startAnimationLoop() {
         el('live-mic-meter-fill').style.width = '0%';
       }
 
-      if (room && floorplan3D) floorplan3D.render(room, activeOut, state.outputLevel, t);
+      const proOpen = Boolean(el('live-pro-drawer')?.open);
+      if (proOpen && room && floorplan3D) floorplan3D.render(room, activeOut, state.outputLevel, t);
       if (el('live-state-pill')) el('live-state-pill').textContent = activeOut ? 'Propagating Wavefront' : 'Idle';
-      if (el('live-output-canvas')) {
+      if (proOpen && el('live-output-canvas')) {
         drawLiveOutputMeter(el('live-output-canvas'), outFreqBins ? Array.from(outFreqBins).slice(0, 48) : null, outWaveBins, activeOut, t);
       }
 
