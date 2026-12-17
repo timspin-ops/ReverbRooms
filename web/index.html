@@ -24,59 +24,64 @@
       </div>
       <div class="topbar-right">
         <button id="active-room-pill" class="room-pill" title="Spaces">Spaces</button>
-        <button id="btn-top-export" class="btn-ghost" title="Export .WAV IR">Export</button>
-        <button id="btn-toggle-guide" class="btn-ghost">Help</button>
+        <button id="btn-open-settings" class="icon-btn" title="Settings &amp; Help" aria-label="Settings and Help">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
       </div>
     </header>
 
     <main class="content">
       <div class="stepper" role="navigation" aria-label="Workflow steps">
         <button class="step-card" data-step="capture">
-          <span class="step-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></span>
-          <span><span class="step-title">1 Analyze</span><span class="step-sub">Capture response</span></span>
+          <span class="step-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></span>
+          <span><span class="step-title">1 Analyze</span><span class="step-sub">Capture room</span></span>
         </button>
         <span class="step-arrow" aria-hidden="true">→</span>
         <button class="step-card" data-step="analysis">
-          <span class="step-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></span>
+          <span class="step-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></span>
           <span><span class="step-title">2 Model</span><span class="step-sub">Inspect room</span></span>
         </button>
         <span class="step-arrow" aria-hidden="true">→</span>
         <button class="step-card" data-step="live">
-          <span class="step-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></span>
-          <span><span class="step-title">3 Play</span><span class="step-sub">Stream in space</span></span>
+          <span class="step-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></span>
+          <span><span class="step-title">3 Play</span><span class="step-sub">Stream live</span></span>
         </button>
-      </div>
-
-      <div id="contextual-guide" class="guide-box hidden">
-        <div class="guide-head">
-          <strong>Quick Guide</strong>
-          <button id="btn-close-guide" class="link-btn">Close</button>
-        </div>
-        <div id="contextual-guide-body"></div>
       </div>
 
       <!-- SCREEN 1: HOME (Choose or Record) -->
       <section id="tab-spaces" class="tab-panel active">
         <div class="bento-2">
           <div class="card">
-            <h2>Play in a Space</h2>
-            <p class="muted-sm">Choose a space, then stream your voice or audio inside it.</p>
+            <div class="big-icon-head">
+              <div class="icon-circle-lg">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </div>
+              <h2>Play Space</h2>
+            </div>
+            <p class="muted-xs">Pick any of 26 world sites or recorded rooms.</p>
             <select id="space-select" class="select-input space-select-lg" aria-label="Choose acoustic space"></select>
             <div class="summary-row">
               <span id="space-summary-desc" class="muted-xs">Treated Tracking Room</span>
               <span id="space-summary-badge" class="badge-flat">0.34s RT60</span>
             </div>
-            <button id="btn-go-play" class="btn btn-primary">Play in This Space</button>
+            <button id="btn-go-play" class="btn btn-primary">Play in Space</button>
             <div class="io-row">
-              <button id="btn-go-analysis" class="btn-soft">View Analysis</button>
-              <button id="btn-delete-selected-space" class="btn-soft link-btn danger hidden">Delete Space</button>
+              <button id="btn-go-analysis" class="btn-soft">Model</button>
+              <button id="btn-delete-selected-space" class="btn-soft link-btn danger hidden">Delete</button>
             </div>
           </div>
 
           <div class="card">
-            <h2>Record Your Own Space</h2>
-            <p class="muted-sm">Sample your room or outdoor site with your mic and save its reverb model forever.</p>
-            <button id="btn-go-capture" class="btn btn-secondary">Record a New Space</button>
+            <div class="big-icon-head">
+              <div class="icon-circle-lg">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              </div>
+              <h2>Record Space</h2>
+            </div>
+            <p class="muted-sm">Measure your own room or outdoor canyon in 3 guided steps and play inside it anytime.</p>
+            <button id="btn-go-capture" class="btn btn-secondary" style="margin-top:auto;">Record New Space</button>
           </div>
         </div>
 
@@ -96,19 +101,19 @@
         </details>
       </section>
 
-      <!-- SCREEN 2: PLAY IN THIS ROOM (Bento Mockup Layout) -->
+      <!-- SCREEN 2: PLAY IN THIS ROOM (2-Column Bento stays side-by-side on iPhone) -->
       <section id="tab-live" class="tab-panel">
         <div class="bento-2">
           <div class="card">
             <div class="card-head">
               <h2>Selected Space</h2>
-              <span id="live-room-rt" class="badge-flat">0.34s RT60</span>
+              <span id="live-room-rt" class="badge-flat">0.34s</span>
             </div>
             <select id="live-space-select" class="select-input" aria-label="Active space"></select>
             <div class="kpi-grid three">
               <div class="kpi"><span class="muted-xs">RT60</span><strong id="live-room-rt-stat">0.34s</strong></div>
               <div class="kpi"><span class="muted-xs">Size</span><strong id="live-room-size">3.6x3.0x2.5m</strong></div>
-              <div class="kpi"><span class="muted-xs">Character</span><strong id="live-room-char">Controlled</strong></div>
+              <div class="kpi"><span class="muted-xs">Type</span><strong id="live-room-char">Dry</strong></div>
             </div>
             <div class="chip-row">
               <button id="ov-standing" class="chip">Standing Waves</button>
@@ -118,7 +123,7 @@
               <span class="label-sm">Modes</span>
               <div id="standing-quick-modes" class="chip-row"></div>
               <button id="btn-quick-tone" class="btn-soft">Play Tone</button>
-              <div id="quick-tone-hint" class="muted-xs" style="width:100%;">Select a room frequency and press Play Tone to see modes oscillate in 3D.</div>
+              <div id="quick-tone-hint" class="muted-xs" style="width:100%;">Play any frequency to see standing waves move in 3D.</div>
             </div>
           </div>
 
@@ -127,7 +132,7 @@
               <h2>Room Model</h2>
               <div class="chip-row">
                 <button id="view-wave" class="chip selected">Waves</button>
-                <button id="view-spectro" class="chip">Spectrogram</button>
+                <button id="view-spectro" class="chip">Spectrum</button>
                 <button id="spec-live" class="chip selected hidden">Live</button>
                 <button id="spec-ir" class="chip hidden">IR</button>
               </div>
@@ -135,14 +140,14 @@
             <div class="holo-stage">
               <canvas id="holo-canvas" class="holo-canvas"></canvas>
               <div class="holo-hud-top">
-                <span id="holo-telemetry" class="hud-chip">32x32 · 0.34s</span>
+                <span id="holo-telemetry" class="hud-chip">32x32</span>
                 <div class="hud-actions">
-                  <button id="btn-pause-3d" class="hud-btn">Pause 3D</button>
+                  <button id="btn-pause-3d" class="hud-btn">Pause</button>
                   <button id="layer-orbit" class="hud-btn selected">Orbit</button>
                   <button id="btn-holo-reset" class="hud-btn">Reset</button>
                 </div>
               </div>
-              <div id="holo-axis-caption" class="holo-hud-bottom">Drag to orbit 3D room model</div>
+              <div id="holo-axis-caption" class="holo-hud-bottom">Drag to orbit</div>
             </div>
           </div>
         </div>
@@ -162,8 +167,8 @@
               <span id="live-mic-status" class="muted-xs">Tap Live to stream mic through room</span>
             </div>
             <div class="bypass-group">
-              <button id="btn-room-on" class="chip selected">Room On (Modeled)</button>
-              <button id="btn-room-off" class="chip">Room Off (Dry)</button>
+              <button id="btn-room-on" class="chip selected">Room On</button>
+              <button id="btn-room-off" class="chip">Dry</button>
             </div>
           </div>
           <div id="mic-mode-hint" class="muted-xs">Headphones mode sends clean audio with zero echo chopping.</div>
@@ -184,67 +189,59 @@
 
         <div class="bento-2">
           <div class="card">
-            <h2>Room Controls</h2>
+            <h2>Controls</h2>
             <div class="slider-row">
-              <span>Room Mix</span>
+              <span>Mix</span>
               <input id="sl-wet" type="range" min="0" max="1" step="0.01" value="0.70" />
               <span id="val-wet" class="mono">70%</span>
             </div>
             <div class="slider-row">
-              <span>Echo Length</span>
+              <span>Decay</span>
               <input id="sl-decay" type="range" min="0.35" max="1.35" step="0.01" value="1.0" />
               <span id="val-decay" class="mono">100%</span>
             </div>
             <div class="slider-row">
-              <span>Wall Damping</span>
+              <span>Damping</span>
               <input id="sl-damp" type="range" min="0" max="0.95" step="0.01" value="0.18" />
               <span id="val-damp" class="mono">18%</span>
             </div>
           </div>
 
           <details id="live-pro-drawer" class="drawer">
-            <summary>Position, Two-Seat &amp; Pro Audio</summary>
+            <summary>Position &amp; Record Take</summary>
             <div class="drawer-body">
               <div class="card-head">
-                <span class="label-sm">Listener &amp; Two-Seat Staging</span>
+                <span class="label-sm">Staging</span>
                 <span id="live-state-pill" class="muted-xs">Idle</span>
               </div>
               <div class="dims-bar">
-                <span class="label-sm">Speaker</span>
                 <button id="seat-a" class="chip selected">Seat A</button>
                 <button id="seat-b" class="chip">Seat B</button>
                 <button id="btn-swap-seats" class="btn-ghost">Swap</button>
               </div>
               <canvas id="floorplan-canvas" class="floorplan-canvas"></canvas>
               <div class="slider-row">
-                <span>Elevation</span>
+                <span>Height</span>
                 <input id="sl-height" type="range" min="0.1" max="0.9" step="0.01" value="0.35" />
                 <span id="val-height" class="mono">35%</span>
               </div>
               <canvas id="live-output-canvas" class="viz-canvas short"></canvas>
-              <div class="dims-bar">
-                <span class="label-sm">Room (m)</span>
-                <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
-                <label class="dim-field">W <input id="dim-w" type="number" min="1.5" max="80" step="0.1" value="3.0" /></label>
-                <label class="dim-field">H <input id="dim-h" type="number" min="1.8" max="60" step="0.1" value="2.5" /></label>
-                <span id="dim-modes-hint" class="muted-xs">Model peaks: —</span>
-              </div>
               <div class="slider-row">
-                <span>Stereo Width</span>
+                <span>Width</span>
                 <input id="sl-width" type="range" min="0" max="1" step="0.01" value="0.82" />
                 <span id="val-width" class="mono">82%</span>
               </div>
               <div class="slider-row">
-                <span>Room Tone</span>
+                <span>Tone</span>
                 <input id="sl-roomtone" type="range" min="0" max="1" step="0.01" value="0.35" />
                 <span id="val-roomtone" class="mono">35%</span>
               </div>
-              <button id="btn-record-take" class="btn btn-take">Record Live Take (Mixed + Wet Stem)</button>
+              <button id="btn-record-take" class="btn btn-take">Record Live Take</button>
               <div id="take-export-bar" class="save-bar hidden">
                 <div id="take-status-label" class="muted-xs">Recorded take ready</div>
                 <div class="io-row">
-                  <button id="btn-dl-mixed" class="btn-soft">Download Mixed (.wav)</button>
-                  <button id="btn-dl-wet" class="btn-soft">Download Wet Stem (.wav)</button>
+                  <button id="btn-dl-mixed" class="btn-soft">Mixed .WAV</button>
+                  <button id="btn-dl-wet" class="btn-soft">Wet .WAV</button>
                 </div>
               </div>
             </div>
@@ -252,117 +249,132 @@
         </div>
       </section>
 
-      <!-- SCREEN 3: RECORD NEW SPACE -->
+      <!-- SCREEN 3: 3-PAGE CAPTURE WIZARD (Mandatory Step 1 -> Step 2 -> Step 3) -->
       <section id="tab-capture" class="tab-panel">
-        <div class="card">
-          <div class="card-head">
-            <h2>Record a New Space</h2>
-            <div class="chip-row">
-              <button id="space-indoor" class="chip selected">Indoor</button>
-              <button id="space-outdoor" class="chip">Outdoor</button>
-              <button id="btn-reset-capture" class="btn-ghost">Reset</button>
-            </div>
-          </div>
-          <div id="capture-guide-box" class="muted-sm">Follow Steps 1, 2, 3 below to measure your space.</div>
-          <div class="holo-stage compact">
-            <canvas id="capture-holo-canvas" class="holo-canvas"></canvas>
-            <div class="holo-hud-top">
-              <span id="orb-title" class="hud-chip">New Space · 0 spots</span>
-              <span id="orb-status" class="hud-chip">Ready</span>
-            </div>
-            <div class="holo-hud-bottom">New Recording Preview</div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="step-row"><span class="step-num">1</span><h2>Calibrate Speaker (Optional)</h2></div>
-            <span id="cal-badge" class="badge-ok hidden">Calibrated</span>
-          </div>
-          <p class="muted-sm">Hold speaker ~15 cm from mic to remove speaker coloration.</p>
-          <button id="btn-calibrate" class="btn btn-secondary">Calibrate Speaker (15 cm)</button>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="step-row"><span class="step-num">2</span><h2>Record Spots</h2></div>
-            <div class="chip-row">
-              <button id="rig-pc" class="chip selected">PC: Move Speaker</button>
-              <button id="rig-iphone" class="chip">iPhone: Move Phone</button>
-            </div>
-          </div>
-          <canvas id="placement-canvas" class="viz-canvas placement-canvas"></canvas>
-          <div class="label-sm">Spot</div>
-          <div id="spot-chips" class="chip-row"></div>
-          <div class="label-sm">Walk-Time Delay</div>
-          <div id="delay-chips" class="chip-row"></div>
-          <div class="io-row">
-            <button id="btn-capture-spot" class="btn btn-primary">Record "Center"</button>
-            <button id="btn-room-tone" class="btn btn-secondary">Ambient Tone (5s)</button>
-          </div>
-          <div class="card-head">
-            <div id="captured-summary" class="muted-xs">No spots recorded yet.</div>
-            <span id="room-tone-badge" class="badge-ok hidden">Tone Ready</span>
-          </div>
-
-          <details class="drawer">
-            <summary>Mic &amp; Signal Settings</summary>
-            <div class="drawer-body">
-              <div class="route-row">
-                <div>
-                  <div class="label-sm">Input Microphone</div>
-                  <select id="mic-select" class="select-input">
-                    <option value="">Default Microphone</option>
-                  </select>
+        <!-- Page 1: Calibrate Speaker (Required for Indoor) -->
+        <div id="cap-page-1" class="capture-page active">
+          <div class="card">
+            <div class="card-head">
+              <div class="big-icon-head">
+                <div class="icon-circle-lg">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                 </div>
-                <button id="refresh-mics-btn" class="btn-soft">Refresh</button>
+                <div>
+                  <h2>Step 1 · Calibrate Speaker</h2>
+                  <span class="muted-xs">Required before room recording</span>
+                </div>
               </div>
-              <label class="card-head" style="cursor:pointer;">
-                <div>
-                  <strong>Auto Volume Control</strong>
-                  <div id="auto-gain-readout" class="muted-xs">Tests room loudness before recording</div>
-                </div>
-                <input id="chk-auto-gain" type="checkbox" class="big-check" checked />
-              </label>
-              <div class="label-sm">Test Signal</div>
+              <span id="cal-badge" class="badge-ok hidden">Calibrated</span>
+            </div>
+
+            <div class="chip-row">
+              <button id="space-indoor" class="chip selected">Indoor Room</button>
+              <button id="space-outdoor" class="chip">Outdoor / Open</button>
+              <button id="btn-reset-capture" class="btn-ghost" style="margin-left:auto;">Reset</button>
+            </div>
+
+            <div id="capture-guide-box" class="instruction-box">
+              Hold your phone's <b>bottom microphone edge ~15 cm (6 in)</b> directly in front of your Bluetooth speaker so we remove speaker &amp; mic coloring first.
+            </div>
+
+            <svg class="help-diagram" viewBox="0 0 360 110" aria-label="15cm calibration diagram">
+              <rect x="24" y="22" width="54" height="66" rx="8" fill="#18243c" stroke="#2aa8ff" stroke-width="2"/>
+              <circle cx="51" cy="64" r="14" fill="none" stroke="#2aa8ff" stroke-width="2"/>
+              <circle cx="51" cy="36" r="6" fill="#2aa8ff"/>
+              <text x="51" y="102" fill="#98a8c2" font-size="11" text-anchor="middle">Speaker</text>
+              <path d="M88 55 L178 55" stroke="#34d399" stroke-width="2" stroke-dasharray="4 4"/>
+              <text x="133" y="45" fill="#34d399" font-size="12" font-weight="700" text-anchor="middle">15 cm (6 in)</text>
+              <rect x="190" y="34" width="126" height="42" rx="8" fill="#18243c" stroke="#f3f6fb" stroke-width="2"/>
+              <circle cx="198" cy="55" r="5" fill="#34d399"/>
+              <text x="256" y="59" fill="#f3f6fb" font-size="12" text-anchor="middle">Phone (Bottom Mic)</text>
+              <text x="200" y="102" fill="#34d399" font-size="11" text-anchor="middle">Mic Edge Faces Speaker</text>
+            </svg>
+
+            <button id="btn-calibrate" class="btn btn-primary">Calibrate Speaker Now</button>
+            <button id="btn-cap-next-1" class="btn btn-secondary" disabled>Next: Record Room Spots →</button>
+          </div>
+        </div>
+
+        <!-- Page 2: Record Spots -->
+        <div id="cap-page-2" class="capture-page">
+          <div class="card">
+            <div class="card-head">
+              <button id="btn-cap-back-2" class="btn-ghost">← Step 1</button>
+              <h2>Step 2 · Record Spots</h2>
+              <button id="btn-cap-next-2" class="btn-ghost" disabled>Next: Save →</button>
+            </div>
+            <div class="holo-stage compact">
+              <canvas id="capture-holo-canvas" class="holo-canvas"></canvas>
+              <div class="holo-hud-top">
+                <span id="orb-title" class="hud-chip">New Space · 0 spots</span>
+                <span id="orb-status" class="hud-chip">Ready</span>
+              </div>
+              <div class="holo-hud-bottom">New Recording Preview</div>
+            </div>
+            <div class="card-head">
+              <span class="label-sm">What are you moving?</span>
               <div class="chip-row">
-                <button id="sig-sweep" class="chip selected">Log Sweep</button>
-                <button id="sig-ping" class="chip">Echo Ping</button>
-                <button id="sig-transient" class="chip">Clap / Slate</button>
+                <button id="rig-pc" class="chip selected">Moving Speaker</button>
+                <button id="rig-iphone" class="chip">Moving iPhone</button>
               </div>
+            </div>
+            <div id="spot-instruction-text" class="instruction-box">
+              Stand in the center of the room holding your phone upright (bottom mic clear).
+            </div>
+            <canvas id="placement-canvas" class="viz-canvas placement-canvas"></canvas>
+            <div class="label-sm">Pick Spot</div>
+            <div id="spot-chips" class="chip-row"></div>
+            <div class="label-sm">Walk-Time Countdown</div>
+            <div id="delay-chips" class="chip-row"></div>
+            <div class="io-row">
+              <button id="btn-capture-spot" class="btn btn-primary">Record "Center"</button>
+              <button id="btn-room-tone" class="btn btn-secondary">Ambient Tone (5s)</button>
+            </div>
+            <div class="card-head">
+              <div id="captured-summary" class="muted-xs">No spots recorded yet.</div>
+              <span id="room-tone-badge" class="badge-ok hidden">Tone Ready</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 3: Name & Save -->
+        <div id="cap-page-3" class="capture-page">
+          <div id="save-capture-bar" class="card">
+            <div class="card-head">
+              <button id="btn-cap-back-3" class="btn-ghost">← Step 2</button>
+              <h2>Step 3 · Name &amp; Save</h2>
+              <span class="badge-flat">Ready</span>
+            </div>
+            <p class="muted-sm">Give your new acoustic space a name. It opens immediately in Play so you can speak and listen inside it.</p>
+            <div class="inline-input-row">
+              <input id="save-capture-name" class="text-input" type="text" placeholder="Space name (e.g. Living Room)" />
+              <button id="btn-save-capture-room" class="btn btn-primary btn-inline" disabled>Save &amp; Play</button>
+            </div>
+          </div>
+
+          <details id="capture-compare-drawer" class="drawer" open>
+            <summary>Calibration vs. Spot Comparison</summary>
+            <div class="drawer-body">
+              <div class="card-head">
+                <span class="label-sm">Spot Frequency Curve</span>
+                <div class="chip-row">
+                  <button id="cmp-overlay" class="chip selected">Overlay</button>
+                  <button id="cmp-delta" class="chip">Delta (dB)</button>
+                </div>
+              </div>
+              <div id="cmp-ref-note" class="muted-xs">Comparing spots against calibration.</div>
+              <canvas id="capture-compare-canvas" class="viz-canvas tall"></canvas>
+              <div id="spot-delta-cards" class="delta-grid"></div>
             </div>
           </details>
         </div>
-
-        <div id="save-capture-bar" class="card">
-          <div class="step-row"><span class="step-num">3</span><h2>Name &amp; Save</h2></div>
-          <div class="inline-input-row">
-            <input id="save-capture-name" class="text-input" type="text" placeholder="Space name (e.g. Living Room)" />
-            <button id="btn-save-capture-room" class="btn btn-primary btn-inline" disabled>Save &amp; Play</button>
-          </div>
-        </div>
-
-        <details id="capture-compare-drawer" class="drawer">
-          <summary>Calibration Comparison</summary>
-          <div class="drawer-body">
-            <div class="card-head">
-              <span class="label-sm">Spot Frequency Curve</span>
-              <div class="chip-row">
-                <button id="cmp-overlay" class="chip selected">Overlay</button>
-                <button id="cmp-delta" class="chip">Delta (dB)</button>
-              </div>
-            </div>
-            <div id="cmp-ref-note" class="muted-xs">Record a spot to compare with calibration.</div>
-            <canvas id="capture-compare-canvas" class="viz-canvas tall"></canvas>
-            <div id="spot-delta-cards" class="delta-grid"></div>
-          </div>
-        </details>
       </section>
 
-      <!-- SCREEN 4: ANALYSIS & EXPORT -->
+      <!-- SCREEN 4: ROOM MODEL & ANALYSIS -->
       <section id="tab-analysis" class="tab-panel">
         <div class="card">
-          <h2>Room Analysis</h2>
+          <h2>Room Model &amp; Analysis</h2>
+          <p class="muted-xs">These values come from the deconvolved audio waveform. RT60 is how long sound takes to fade out.</p>
           <select id="analysis-space-select" class="select-input" aria-label="Space to analyze"></select>
           <div class="kpi-grid six">
             <div class="kpi"><span class="muted-xs">RT60</span><strong id="kpi-rt60">—</strong></div>
@@ -370,23 +382,7 @@
             <div class="kpi"><span class="muted-xs">C50</span><strong id="kpi-c50">—</strong></div>
             <div class="kpi"><span class="muted-xs">Warmth</span><strong id="kpi-br">—</strong></div>
             <div class="kpi"><span class="muted-xs">Spread</span><strong id="kpi-env">—</strong></div>
-            <div class="kpi"><span class="muted-xs">Character</span><strong id="kpi-tag">—</strong></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Export &amp; Import</h2>
-          <div class="io-row">
-            <button id="btn-export-wav" class="btn btn-primary">Export .WAV IR</button>
-            <label class="btn btn-secondary file-btn">
-              Import .WAV IR
-              <input id="ir-file-input" type="file" accept=".wav,audio/wav,audio/*" hidden />
-            </label>
-          </div>
-          <div id="analysis-take-status" class="muted-xs">No live take recorded yet.</div>
-          <div class="io-row">
-            <button id="btn-analysis-dl-mixed" class="btn-soft" disabled>Download Mixed (.wav)</button>
-            <button id="btn-analysis-dl-wet" class="btn-soft" disabled>Download Wet Stem (.wav)</button>
+            <div class="kpi"><span class="muted-xs">Type</span><strong id="kpi-tag">—</strong></div>
           </div>
         </div>
 
@@ -395,18 +391,18 @@
             <h2>Resonance Treatment Tuner</h2>
             <span id="res-delta-readout" class="badge-flat">Ready</span>
           </div>
-          <div class="muted-xs">Select a room resonance (35-450 Hz), play tone aloud, lock 0.0 dB, and move panels/furniture to measure absorption.</div>
+          <p class="muted-sm">Pick a boomy bass frequency (35–450 Hz), play the test tone aloud in your room, lock 0.0 dB, and move furniture or bass traps to see absorption in real time.</p>
           <div id="res-mode-chips" class="chip-row"></div>
           <div class="slider-row">
-            <span>Target Freq</span>
+            <span>Target</span>
             <input id="sl-res-freq" type="range" min="35" max="450" step="1" value="110" />
             <span id="val-res-freq" class="mono">110Hz</span>
           </div>
           <div class="chip-row">
             <button id="res-sine" class="chip selected">Pure Sine</button>
             <button id="res-warble" class="chip">Warble ±4%</button>
-            <button id="btn-res-tone" class="btn-soft">Play Tone + Mic Monitor</button>
-            <button id="btn-lock-baseline" class="btn-soft">Lock Baseline</button>
+            <button id="btn-res-tone" class="btn-soft">Play Tone + Mic</button>
+            <button id="btn-lock-baseline" class="btn-soft">Lock 0 dB</button>
             <button id="btn-save-before" class="btn-soft">Save Before</button>
           </div>
           <div id="before-after-readout" class="muted-xs hidden"></div>
@@ -418,11 +414,11 @@
 
         <div class="bento-2">
           <div class="card">
-            <h2>3D Spectral Decay Waterfall</h2>
+            <h2>Decay Waterfall</h2>
             <canvas id="waterfall-canvas" class="viz-canvas tall"></canvas>
           </div>
           <div class="card">
-            <h2>Energy-Time Curve</h2>
+            <h2>Echo Radar (ETC)</h2>
             <canvas id="etc-canvas" class="viz-canvas tall"></canvas>
           </div>
         </div>
@@ -431,6 +427,86 @@
           <h2>Frequency Response &amp; Band RT60</h2>
           <canvas id="freq-canvas" class="viz-canvas short"></canvas>
           <div id="band-bars" class="band-bars"></div>
+        </div>
+      </section>
+
+      <!-- SCREEN 5: SETTINGS, EXPORT/IMPORT & ILLUSTRATED HELP -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <button id="btn-settings-back" class="btn-ghost">← Back</button>
+            <h2>Settings &amp; Help</h2>
+            <span class="badge-flat">ReverbRooms</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Export &amp; Import</h2>
+          <p class="muted-sm">Export the selected room as a standard Stereo .WAV Impulse Response for any DAW, or download your recorded live takes.</p>
+          <div class="io-row">
+            <button id="btn-export-wav" class="btn btn-primary">Export .WAV IR</button>
+            <label class="btn btn-secondary file-btn">
+              Import .WAV IR
+              <input id="ir-file-input" type="file" accept=".wav,audio/wav,audio/*" hidden />
+            </label>
+          </div>
+          <div id="analysis-take-status" class="muted-xs">No live take recorded yet.</div>
+          <div class="io-row">
+            <button id="btn-analysis-dl-mixed" class="btn-soft" disabled>Download Mixed (.wav)</button>
+            <button id="btn-analysis-dl-wet" class="btn-soft" disabled>Download Wet (.wav)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Mic, Signal &amp; Visual Dimensions</h2>
+          <div class="route-row">
+            <div>
+              <div class="label-sm">Input Microphone</div>
+              <select id="mic-select" class="select-input">
+                <option value="">Default Microphone</option>
+              </select>
+            </div>
+            <button id="refresh-mics-btn" class="btn-soft">Refresh</button>
+          </div>
+          <label class="card-head" style="cursor:pointer;">
+            <div>
+              <strong>Auto Volume Control</strong>
+              <div id="auto-gain-readout" class="muted-xs">Tests room loudness before recording sweeps</div>
+            </div>
+            <input id="chk-auto-gain" type="checkbox" class="big-check" checked />
+          </label>
+          <div class="label-sm">Recording Signal</div>
+          <div class="chip-row">
+            <button id="sig-sweep" class="chip selected">Log Sweep (Best)</button>
+            <button id="sig-ping" class="chip">Echo Ping</button>
+            <button id="sig-transient" class="chip">Clap / Slate (Outdoor)</button>
+          </div>
+          <div class="label-sm">Room Dimensions (Visual Scaling &amp; Mode Hints)</div>
+          <div class="dims-bar">
+            <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
+            <label class="dim-field">W <input id="dim-w" type="number" min="1.5" max="80" step="0.1" value="3.0" /></label>
+            <label class="dim-field">H <input id="dim-h" type="number" min="1.8" max="60" step="0.1" value="2.5" /></label>
+            <span id="dim-modes-hint" class="muted-xs">Model peaks: —</span>
+          </div>
+          <p class="muted-xs">Note: Changing L / W / H updates the 3D box shape and theoretical mode markers. Your live audio reverb always uses the actual recorded audio waveform.</p>
+        </div>
+
+        <div class="card">
+          <h2>How to Hold Your iPhone &amp; Place Speakers</h2>
+          <div class="help-block">
+            <p class="muted-sm"><b>1. Which way is the iPhone microphone?</b><br/>During recording, the primary measurement mic is on the <b>bottom edge</b> of your iPhone (next to the charging port). Hold the phone upright by its middle sides and keep your pinky finger off the bottom edge.</p>
+            <svg class="help-diagram" viewBox="0 0 360 120" aria-label="iPhone microphone orientation">
+              <rect x="44" y="16" width="52" height="88" rx="10" fill="#18243c" stroke="#f3f6fb" stroke-width="2"/>
+              <circle cx="70" cy="28" r="3" fill="#8b9bb4"/>
+              <rect x="61" y="96" width="18" height="4" rx="2" fill="#34d399"/>
+              <text x="114" y="34" fill="#98a8c2" font-size="11">Top Edge (Earpiece)</text>
+              <text x="114" y="62" fill="#f3f6fb" font-size="12" font-weight="600">Hold sides here (middle)</text>
+              <text x="114" y="99" fill="#34d399" font-size="12" font-weight="700">Bottom Edge = Main Mic (Keep clear!)</text>
+              <path d="M98 98 L110 98" stroke="#34d399" stroke-width="2"/>
+            </svg>
+            <p class="muted-sm"><b>2. Recording a Room (Step 1 vs Step 2):</b><br/>• In <b>Step 1 (Calibrate)</b>, point the speaker straight at the phone mic <b>15 cm (6 in)</b> apart so we measure only the speaker.<br/>• In <b>Step 2 (Record Spots)</b>, angle the speaker slightly <b>40° toward the nearest wall</b> (never beam straight into the mic from far away) so the room fills naturally with reflections.</p>
+            <p class="muted-sm"><b>3. Streaming Live:</b><br/>Always wear <b>wired or over-ear headphones</b> when tapping <b>Live</b> so your mic only hears your voice — not the room playback looping back into the mic.</p>
+          </div>
         </div>
       </section>
     </main>

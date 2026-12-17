@@ -304,6 +304,7 @@ export class HoloAcousticEngine {
     this.F = 64;
     this.W = 32;
     this.paused = false;
+    this.frameIntervalMs = 32;
     this.lastFrameMs = 0;
     this.irGrid = new Float32Array(this.T * this.F);
     this.liveGrid = new Float32Array(this.T * this.F);
@@ -981,7 +982,7 @@ export class HoloAcousticEngine {
     const gl = this.gl;
     if (!gl || this.paused) return;
     const nowMs = nowSec * 1000;
-    if (nowMs - this.lastFrameMs < 32) return;
+    if (nowMs - this.lastFrameMs < this.frameIntervalMs) return;
     this.lastFrameMs = nowMs;
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;

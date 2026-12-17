@@ -48,7 +48,8 @@ const state = {
   isPlayingAudio: false,
   outputLevel: 0,
   activeTab: 'spaces',
-  guideOpen: false,
+  prevTab: 'spaces',
+  captureStep: 1,
   resFreqHz: 110,
   resWarble: false,
   resRunning: false,
@@ -338,7 +339,7 @@ function unlockAudioSync() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
     try {
-      audioCtx = new AudioCtx({ latencyHint: 'interactive' });
+      audioCtx = new AudioCtx({ latencyHint: 'playback' });
     } catch {
       audioCtx = new AudioCtx();
     }
@@ -353,7 +354,7 @@ function unlockAudioSync() {
     outWaveBins = new Uint8Array(outAnalyser.fftSize);
 
     dryAnalyser = audioCtx.createAnalyser();
-    dryAnalyser.fftSize = 2048;
+    dryAnalyser.fftSize = 1024;
     dryFreqBins = new Uint8Array(dryAnalyser.frequencyBinCount);
     dryWaveBins = new Uint8Array(dryAnalyser.fftSize);
 
@@ -477,10 +478,20 @@ function syncConvolverIR() {
       const targetRate = audioCtx.sampleRate;
       const resL = AcousticDSP.resampleBuffer(stereo.left, srcRate, targetRate);
       const resR = AcousticDSP.resampleBuffer(stereo.right, srcRate, targetRate);
-      if (resL.length > 0 && resR.length > 0) {
-        const buf = audioCtx.createBuffer(2, resL.length, targetRate);
-        buf.copyToChannel(resL, 0);
-        buf.copyToChannel(resR, 1);
+      const maxFrames = Math.min(resL.length, resR.length, Math.floor(targetRate * 2.8));
+      if (maxFrames > 0) {
+        const sliceL = resL.slice(0, maxFrames);
+        const sliceR = resR.slice(0, maxFrames);
+        const fadeFrames = Math.min(maxFrames, Math.floor(targetRate * 0.04));
+        for (let k = 0; k < fadeFrames; k++) {
+          const g = 1.0 - k / fadeFrames;
+          const idx = maxFrames - fadeFrames + k;
+          sliceL[idx] *= g;
+          sliceR[idx] *= g;
+        }
+        const buf = audioCtx.createBuffer(2, maxFrames, targetRate);
+        buf.copyToChannel(sliceL, 0);
+        buf.copyToChannel(sliceR, 1);
         convolverNode.buffer = buf;
       }
     } catch {}
@@ -542,7 +553,7 @@ async function getRawMicStream(echoCancel = false) {
     stream = await navigator.mediaDevices.getUserMedia({ audio });
   } catch {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: echoCancel } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: echoCancel, noiseSuppression: false, autoGainControl: false } });
     } catch {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     }
@@ -990,15 +1001,19 @@ async function setLiveMic(enabled) {
         liveMicGain.connect(masterBus);
       }
 
+      if (holoEngine) holoEngine.frameIntervalMs = 66;
+      const trackSettings = liveMicStream.getAudioTracks()[0]?.getSettings?.() || {};
       state.isLiveMic = true;
       state.isPlayingAudio = true;
-      state.liveMicStatus = `Live · ${audioCtx.state} · ${Math.round(audioCtx.sampleRate / 1000)}kHz`;
+      state.liveMicStatus = `Live · ${audioCtx.state} · EC:${trackSettings.echoCancellation ? 'on' : 'off'}`;
     } catch (err) {
+      if (holoEngine) holoEngine.frameIntervalMs = 32;
       state.isLiveMic = false;
       state.isPlayingAudio = Boolean(activeFileSource);
       state.liveMicStatus = `Mic error: ${err.message || err}`;
     }
   } else {
+    if (holoEngine) holoEngine.frameIntervalMs = 32;
     if (liveMicSource) { try { liveMicSource.disconnect(); } catch {} liveMicSource = null; }
     if (liveMicGain) { try { liveMicGain.disconnect(); } catch {} liveMicGain = null; }
     if (liveMicStream) { liveMicStream.getTracks().forEach((t) => t.stop()); liveMicStream = null; }
@@ -1174,28 +1189,43 @@ function resetCaptureSession() {
   state.sessionRoomTone = null;
   state.captureProgress = 0;
   state.countdownRemaining = 0;
+  state.captureStep = 1;
   state.guideMode = state.selectedSpot?.name || 'Center';
-  state.status = 'Ready to record a new space';
+  state.status = 'Step 1: Calibrate speaker before capturing room spots';
   if (captureHolo) captureHolo.clearForNewCapture(state.spaceType);
 }
 
-const GUIDE_COPY = {
-  spaces: '<b>1. Pick or Record a Space:</b> Choose any site or saved recording from the dropdown, then press <b>Play in This Space</b> — or tap <b>Record a New Space</b>.',
-  live: '<b>2. Live Play &amp; Visualizer:</b> Tap <b>Start Live Stream</b> (wear headphones for cleanest live reverb) or test with Voice / Chord / Snare. Toggle <b>Standing Waves</b> and press <b>Play Tone</b> to watch room modes oscillate in 3D.',
-  capture: '<b>3. Capture Room Space:</b> 1) Optional speaker calibration · 2) Record Center, Corner or High spots · 3) Name &amp; save to jump straight into Play.',
-  analysis: '<b>4. Analysis &amp; Export:</b> Inspect RT60, Clarity, Echo Radar, and export Stereo .WAV IRs or DAW Takes.'
-};
+function setCaptureStep(step) {
+  state.captureStep = Math.max(1, Math.min(3, step));
+  [1, 2, 3].forEach((n) => {
+    el(`cap-page-${n}`)?.classList.toggle('active', state.captureStep === n);
+  });
+  renderUI();
+}
+
+function getSpotInstruction(spotName, rigMode, spaceType) {
+  const isPhone = rigMode === 'iphone';
+  if (spaceType === 'outdoor') {
+    return `Outdoor "${spotName}": Keep fingers off the bottom microphone edge of your phone, point the bottom edge outward, and trigger your clap/slate.`;
+  }
+  if (spotName === 'High / Ceiling') {
+    return isPhone
+      ? 'High / Ceiling: Hold phone overhead with the bottom microphone edge facing the ceiling. Keep speaker angled toward the room.'
+      : 'High / Ceiling: Raise the Bluetooth speaker high above ear level facing outward. Leave the fixed mic untouched.';
+  }
+  return isPhone
+    ? `"${spotName}": Stand at "${spotName}" holding your phone vertically at chest height. Bottom edge = mic (keep fingers clear), angled slightly away from direct speaker beam.`
+    : `"${spotName}": Place the Bluetooth speaker at "${spotName}" facing a nearby wall (~40° off-axis) to excite room reflections.`;
+}
 
 function switchTab(tabName) {
-  if (!['spaces', 'live', 'capture', 'analysis'].includes(tabName)) tabName = 'spaces';
+  if (!['spaces', 'live', 'capture', 'analysis', 'settings'].includes(tabName)) tabName = 'spaces';
+  if (tabName === 'settings' && state.activeTab !== 'settings') state.prevTab = state.activeTab;
   if (state.activeTab !== tabName && state.resRunning) stopResonanceTuner();
   state.activeTab = tabName;
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
   document.querySelectorAll('.step-card').forEach((s) => s.classList.toggle('active', s.dataset.step === tabName));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
-  if (el('contextual-guide-body')) {
-    el('contextual-guide-body').innerHTML = GUIDE_COPY[tabName] || '';
-  }
   renderUI();
 }
 
@@ -1322,6 +1352,18 @@ function renderUI() {
       : 'No live take recorded yet. Use Record Live Take in Live Play → Pro Controls to export Mixed and Wet-Only stems.';
   }
   el('cal-badge').classList.toggle('hidden', !state.calibration);
+  [1, 2, 3].forEach((n) => {
+    el(`cap-page-${n}`)?.classList.toggle('active', state.captureStep === n);
+  });
+  if (el('btn-cap-next-1')) {
+    el('btn-cap-next-1').disabled = (spType !== 'outdoor' && !state.calibration) || state.isRecording;
+  }
+  if (el('btn-cap-next-2')) {
+    el('btn-cap-next-2').disabled = state.sessionPositions.length === 0 || state.isRecording;
+  }
+  if (el('spot-instruction-text')) {
+    el('spot-instruction-text').textContent = getSpotInstruction(state.selectedSpot.name, state.rigMode, spType);
+  }
 
   const chips = el('spot-chips');
   chips.innerHTML = '';
@@ -1529,9 +1571,16 @@ function bindEvents() {
   document.querySelectorAll('.step-card').forEach((btn) => {
     btn.onclick = () => switchTab(btn.dataset.step);
   });
-  if (el('btn-top-export')) {
-    el('btn-top-export').onclick = () => el('btn-export-wav')?.click();
+  if (el('btn-open-settings')) {
+    el('btn-open-settings').onclick = () => switchTab('settings');
   }
+  if (el('btn-settings-back')) {
+    el('btn-settings-back').onclick = () => switchTab(state.prevTab || 'spaces');
+  }
+  if (el('btn-cap-next-1')) el('btn-cap-next-1').onclick = () => setCaptureStep(2);
+  if (el('btn-cap-back-2')) el('btn-cap-back-2').onclick = () => setCaptureStep(1);
+  if (el('btn-cap-next-2')) el('btn-cap-next-2').onclick = () => setCaptureStep(3);
+  if (el('btn-cap-back-3')) el('btn-cap-back-3').onclick = () => setCaptureStep(2);
   if (el('btn-room-on')) {
     el('btn-room-on').onclick = () => { state.roomBypass = false; applyMixGains(); renderUI(); };
   }
@@ -1587,22 +1636,6 @@ function bindEvents() {
 
   if (el('capture-compare-drawer')) {
     el('capture-compare-drawer').ontoggle = () => renderUI();
-  }
-
-  if (el('btn-toggle-guide')) {
-    el('btn-toggle-guide').onclick = () => {
-      state.guideOpen = !state.guideOpen;
-      if (el('contextual-guide-body')) {
-        el('contextual-guide-body').innerHTML = GUIDE_COPY[state.activeTab] || '';
-      }
-      el('contextual-guide')?.classList.toggle('hidden', !state.guideOpen);
-    };
-  }
-  if (el('btn-close-guide')) {
-    el('btn-close-guide').onclick = () => {
-      state.guideOpen = false;
-      el('contextual-guide')?.classList.add('hidden');
-    };
   }
 
   el('sl-res-freq').oninput = (e) => { updateResonanceFrequency(parseFloat(e.target.value)); renderUI(); };
@@ -1961,7 +1994,7 @@ function startAnimationLoop() {
           if (el('absorption-canvas')) drawLiveAbsorptionHistory(el('absorption-canvas'), state.absorptionHistory);
         }
       }
-    } else if (state.activeTab === 'capture') {
+    } else if (state.activeTab === 'capture' && state.captureStep === 2) {
       if (el('placement-canvas')) {
         drawPlacementGuide(el('placement-canvas'), state.guideMode, state.rigMode, state.anchorPos, state.isRecording, state.countdownRemaining, t);
       }

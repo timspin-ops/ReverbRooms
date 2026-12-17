@@ -129,9 +129,10 @@ final class WebServerController: ObservableObject {
         do {
             try session.setCategory(
                 .playAndRecord,
-                mode: .default,
+                mode: .measurement,
                 options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowBluetooth, .mixWithOthers]
             )
+            try? session.setPreferredIOBufferDuration(0.015)
             try session.setActive(true)
         } catch {
             // Keep WebView resilient if session setup needs later user gesture

@@ -128,6 +128,146 @@ export const ROOM_PRESETS = [
     spaceType: 'outdoor', geometry: 'canyon',
     provenance: 'Open-Air Limestone & Sandstone Cliffs · Discrete Specular Canyon Echoes',
     seed: 641
+  },
+  {
+    name: 'Abbey Road Studio Two',
+    rt60Low: 1.35, rt60Mid: 1.15, rt60High: 0.82,
+    predelayMs: 10, density: 0.92, erGain: 0.48,
+    tapsMs: [9.5, 16.0, 24.5, 35.0, 48.0, 63.0],
+    dims: { l: 18.3, w: 11.7, h: 8.5 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Parquet Floor & Acoustic Parquetry · Classic 1.15s Live Room',
+    seed: 811
+  },
+  {
+    name: 'Sydney Opera House',
+    rt60Low: 2.35, rt60Mid: 2.15, rt60High: 1.35,
+    predelayMs: 26, density: 0.96, erGain: 0.46,
+    tapsMs: [24.0, 38.0, 54.0, 72.0, 96.0],
+    dims: { l: 38.0, w: 26.0, h: 25.0 },
+    spaceType: 'indoor', geometry: 'dome',
+    provenance: 'Brush Box & Birch Timber Concert Hall · Warm 2.15s Decay',
+    seed: 823
+  },
+  {
+    name: "St. Paul's Whispering Gallery",
+    rt60Low: 4.80, rt60Mid: 4.20, rt60High: 2.40,
+    predelayMs: 16, density: 0.97, erGain: 0.64,
+    tapsMs: [14.0, 28.0, 42.0, 58.0, 76.0, 102.0],
+    dims: { l: 34.0, w: 34.0, h: 65.0 },
+    spaceType: 'indoor', geometry: 'dome',
+    provenance: 'Circular Rotunda Wall Creeps · Focused High-Mid Wall Reflections',
+    seed: 839
+  },
+  {
+    name: 'Pantheon (Rome)',
+    rt60Low: 5.20, rt60Mid: 4.40, rt60High: 2.20,
+    predelayMs: 34, density: 0.98, erGain: 0.52,
+    tapsMs: [31.0, 52.0, 78.0, 112.0, 152.0],
+    dims: { l: 43.3, w: 43.3, h: 43.3 },
+    spaceType: 'indoor', geometry: 'dome',
+    provenance: 'Coffered Concrete Rotunda · 43m Spherical Dome Bloom',
+    seed: 853
+  },
+  {
+    name: 'Roman Colosseum',
+    rt60Low: 1.55, rt60Mid: 1.25, rt60High: 0.72,
+    predelayMs: 44, density: 0.68, erGain: 0.70,
+    tapsMs: [45.0, 92.0, 148.0, 215.0],
+    dims: { l: 79.0, w: 48.0, h: 45.0 },
+    spaceType: 'outdoor', geometry: 'monolith',
+    provenance: 'Open-Roof Travertine Oval Tiers · Crisp Arena Slapback',
+    seed: 863
+  },
+  {
+    name: 'Red Rocks Amphitheatre',
+    rt60Low: 1.45, rt60Mid: 1.12, rt60High: 0.55,
+    predelayMs: 68, density: 0.44, erGain: 0.78,
+    tapsMs: [66.0, 134.0, 228.0, 340.0],
+    dims: { l: 70.0, w: 50.0, h: 35.0 },
+    spaceType: 'outdoor', geometry: 'canyon',
+    provenance: 'Sandstone Monolith Walls · Natural Rock Stage Slapback',
+    seed: 877
+  },
+  {
+    name: 'Underground Parking Garage',
+    rt60Low: 2.95, rt60Mid: 2.65, rt60High: 1.85,
+    predelayMs: 14, density: 0.91, erGain: 0.68,
+    tapsMs: [11.0, 21.0, 34.0, 49.0, 68.0, 92.0],
+    dims: { l: 42.0, w: 28.0, h: 2.9 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Low Reinforced Concrete Slab · Heavy Slap & Long Low-Mid Hang',
+    seed: 887
+  },
+  {
+    name: 'Subway Tunnel',
+    rt60Low: 2.40, rt60Mid: 2.10, rt60High: 1.65,
+    predelayMs: 9, density: 0.89, erGain: 0.66,
+    tapsMs: [8.0, 16.5, 29.0, 46.0, 72.0, 108.0],
+    dims: { l: 60.0, w: 4.5, h: 4.2 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Curved Tile Bore · Narrow Tube Flutter & Boomy Axial Modes',
+    seed: 907
+  },
+  {
+    name: 'Empty Gymnasium',
+    rt60Low: 2.85, rt60Mid: 2.45, rt60High: 1.40,
+    predelayMs: 18, density: 0.93, erGain: 0.56,
+    tapsMs: [17.0, 31.0, 48.0, 68.0, 92.0],
+    dims: { l: 30.0, w: 18.0, h: 9.0 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Maple Floor & Cinderblock Hall · High-Density Mid Bloom',
+    seed: 919
+  },
+  {
+    name: 'Wooden Barn',
+    rt60Low: 0.98, rt60Mid: 0.84, rt60High: 0.42,
+    predelayMs: 11, density: 0.82, erGain: 0.52,
+    tapsMs: [11.0, 19.5, 31.0, 45.0, 62.0],
+    dims: { l: 16.0, w: 10.0, h: 7.5 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Rough-Sawn Timber Loft · Warm Absorptive Early Reflections',
+    seed: 929
+  },
+  {
+    name: 'Pine Forest Clearing',
+    rt60Low: 0.52, rt60Mid: 0.42, rt60High: 0.24,
+    predelayMs: 36, density: 0.35, erGain: 0.34,
+    tapsMs: [35.0, 74.0, 128.0, 195.0],
+    dims: { l: 35.0, w: 35.0, h: 20.0 },
+    spaceType: 'outdoor', geometry: 'monolith',
+    provenance: 'Soft Needle Floor & Trunk Scatter · Dark Natural Woodland Tail',
+    seed: 941
+  },
+  {
+    name: 'Alpine Valley',
+    rt60Low: 2.30, rt60Mid: 1.75, rt60High: 0.58,
+    predelayMs: 240, density: 0.28, erGain: 0.88,
+    tapsMs: [240.0, 520.0, 910.0, 1380.0],
+    dims: { l: 80.0, w: 65.0, h: 55.0 },
+    spaceType: 'outdoor', geometry: 'canyon',
+    provenance: 'High-Altitude Granite Ridges · Distinct Half-Second Alpine Repeats',
+    seed: 953
+  },
+  {
+    name: 'Vocal Isolation Booth',
+    rt60Low: 0.26, rt60Mid: 0.18, rt60High: 0.12,
+    predelayMs: 2, density: 0.85, erGain: 0.20,
+    tapsMs: [2.2, 4.5, 7.8],
+    dims: { l: 2.0, w: 1.6, h: 2.3 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Heavy Acoustic Foam Enclosure · Ultra-Dry Intimate Broadcast',
+    seed: 967
+  },
+  {
+    name: 'Car Cabin',
+    rt60Low: 0.32, rt60Mid: 0.22, rt60High: 0.16,
+    predelayMs: 2, density: 0.94, erGain: 0.50,
+    tapsMs: [1.8, 3.4, 5.2, 7.4, 10.5],
+    dims: { l: 2.4, w: 1.5, h: 1.2 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Glass & Upholstery Compact Interior · Tight Slap & Chest Mode',
+    seed: 977
   }
 ];
 
