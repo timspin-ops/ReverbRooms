@@ -371,7 +371,9 @@ export const AcousticDSP = (() => {
     }
 
     const pre = Math.floor(0.002 * sampleRate);
-    const post = Math.floor(2.2 * sampleRate);
+    // Allow long reverb tails (churches, halls, outdoor canyons) up to 10s;
+    // the noise-floor trimmer below still cleanly trims dry rooms.
+    const post = Math.floor(10.0 * sampleRate);
     const start = Math.max(0, peakIdx - pre);
     let sliced = outR.slice(start, Math.min(outR.length, start + pre + post));
 
@@ -621,8 +623,17 @@ export const AcousticDSP = (() => {
   }
 
   function synthesizeStereoRoomIR(preset, sampleRate = 48000, seedOffset = 0) {
-    const maxTapSec = Math.max(...(preset.tapsMs || [0])) / 1000 + 0.45;
-    const maxSec = Math.min(4.5, Math.max(0.8, preset.rt60Low * 1.15, maxTapSec));
+    // Ensure the full decay tail AND every discrete echo finishes naturally.
+    // For canyon/outdoor spaces with late taps, leave generous post-tap decay time
+    // (Grand Canyon echoes were previously cut off at 2.19s / 4.5s).
+    const taps = preset.tapsMs || [0];
+    const lastTapSec = Math.max(...taps, 0) / 1000;
+    const isEchoSpace = preset.geometry === 'canyon' || preset.spaceType === 'outdoor';
+    const tailAfterLastTap = isEchoSpace
+      ? Math.max(2.6, preset.rt60Low * 1.8)
+      : Math.max(1.2, preset.rt60Low * 0.6);
+    const decaySec = preset.rt60Low * (isEchoSpace ? 1.8 : 1.55);
+    const maxSec = Math.min(18.0, Math.max(1.0, decaySec, lastTapSec + tailAfterLastTap));
     const len = Math.floor(sampleRate * maxSec);
     const left = new Float32Array(len);
     const right = new Float32Array(len);
@@ -727,7 +738,7 @@ export const AcousticDSP = (() => {
       return { left: dry, right: dry };
     }
     const maxLen = Math.min(
-      Math.floor(sampleRate * 4.5),
+      Math.floor(sampleRate * 18.0),
       Math.max(...positions.map((p) => (p.irLeft || p.irSamples || []).length), 1)
     );
     const outL = new Float32Array(maxLen);
@@ -903,7 +914,7 @@ export const AcousticDSP = (() => {
     const hann = new Float32Array(fftSize);
     for (let i = 0; i < fftSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)));
 
-    const durationSec = Math.min(4.2, Math.max(0.6, ir.length / sampleRate));
+    const durationSec = Math.min(18.0, Math.max(0.6, ir.length / sampleRate));
     const maxSample = Math.max(fftSize, Math.min(ir.length, Math.floor(durationSec * sampleRate)));
     const rawDb = new Float32Array(timeSlices * freqBins);
     let globalPeak = 1e-7;

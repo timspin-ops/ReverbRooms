@@ -478,11 +478,12 @@ function syncConvolverIR() {
       const targetRate = audioCtx.sampleRate;
       const resL = AcousticDSP.resampleBuffer(stereo.left, srcRate, targetRate);
       const resR = AcousticDSP.resampleBuffer(stereo.right, srcRate, targetRate);
-      const maxFrames = Math.min(resL.length, resR.length, Math.floor(targetRate * 2.8));
+      // Play back the FULL impulse response tail (including late canyon echoes and cathedral decays).
+      const maxFrames = Math.min(resL.length, resR.length, Math.floor(targetRate * 18.0));
       if (maxFrames > 0) {
         const sliceL = resL.slice(0, maxFrames);
         const sliceR = resR.slice(0, maxFrames);
-        const fadeFrames = Math.min(maxFrames, Math.floor(targetRate * 0.04));
+        const fadeFrames = Math.min(maxFrames, Math.floor(targetRate * 0.08));
         for (let k = 0; k < fadeFrames; k++) {
           const g = 1.0 - k / fadeFrames;
           const idx = maxFrames - fadeFrames + k;
@@ -653,7 +654,8 @@ async function runSweepCapture(isCalibration) {
       totalDur = signal.length / sr + 0.3;
     } else {
       const sweepDur = isCalibration ? 2.0 : 3.0;
-      const tailWait = isCalibration ? 0.8 : 2.3;
+      // Wait long enough to capture full room decays and distant outdoor echoes.
+      const tailWait = isCalibration ? 0.8 : (state.spaceType === 'outdoor' ? 6.5 : 4.5);
       totalDur = sweepDur + tailWait;
       const sRes = AcousticDSP.generateLogSweep(sr, sweepDur);
       signal = sRes.sweep;
@@ -941,7 +943,7 @@ async function importWAVImpulse(file) {
   await ensureAudioGraph();
   const decoded = await audioCtx.decodeAudioData(await file.arrayBuffer());
   const sr = decoded.sampleRate;
-  const maxFrames = Math.min(decoded.length, Math.floor(sr * 4.5));
+  const maxFrames = Math.min(decoded.length, Math.floor(sr * 18.0));
   const left = decoded.getChannelData(0).slice(0, maxFrames);
   const right = decoded.numberOfChannels > 1 ? decoded.getChannelData(1).slice(0, maxFrames) : left.slice();
   const analysis = AcousticDSP.analyze(left, sr);
@@ -1195,12 +1197,21 @@ function resetCaptureSession() {
   if (captureHolo) captureHolo.clearForNewCapture(state.spaceType);
 }
 
+const CAPTURE_STEP_LABELS = {
+  1: 'Step 1 of 5 · Setup',
+  2: 'Step 2 of 5 · Calibrate Speaker',
+  3: 'Step 3 of 5 · Capture Room Spots',
+  4: 'Step 4 of 5 · Room Tone (Optional)',
+  5: 'Step 5 of 5 · Review & Save'
+};
+
 function setCaptureStep(step) {
-  state.captureStep = Math.max(1, Math.min(3, step));
-  [1, 2, 3].forEach((n) => {
+  state.captureStep = Math.max(1, Math.min(5, step));
+  [1, 2, 3, 4, 5].forEach((n) => {
     el(`cap-page-${n}`)?.classList.toggle('active', state.captureStep === n);
   });
   renderUI();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function getSpotInstruction(spotName, rigMode, spaceType) {
@@ -1352,14 +1363,38 @@ function renderUI() {
       : 'No live take recorded yet. Use Record Live Take in Live Play → Pro Controls to export Mixed and Wet-Only stems.';
   }
   el('cal-badge').classList.toggle('hidden', !state.calibration);
-  [1, 2, 3].forEach((n) => {
+  [1, 2, 3, 4, 5].forEach((n) => {
     el(`cap-page-${n}`)?.classList.toggle('active', state.captureStep === n);
   });
+  if (el('wizard-step-label')) {
+    el('wizard-step-label').textContent = CAPTURE_STEP_LABELS[state.captureStep] || `Step ${state.captureStep} of 5`;
+  }
+  document.querySelectorAll('.wizard-seg').forEach((seg) => {
+    const n = Number(seg.dataset.capStep);
+    seg.classList.toggle('active', n === state.captureStep);
+    seg.classList.toggle('done', n < state.captureStep);
+  });
   if (el('btn-cap-next-1')) {
-    el('btn-cap-next-1').disabled = (spType !== 'outdoor' && !state.calibration) || state.isRecording;
+    el('btn-cap-next-1').disabled = state.isRecording;
+    el('btn-cap-next-1').textContent = spType === 'outdoor'
+      ? 'Next: Capture Outdoor Spots →'
+      : 'Next: Calibrate Speaker →';
   }
   if (el('btn-cap-next-2')) {
-    el('btn-cap-next-2').disabled = state.sessionPositions.length === 0 || state.isRecording;
+    const canProceed = spType === 'outdoor' || Boolean(state.calibration);
+    el('btn-cap-next-2').disabled = !canProceed || state.isRecording;
+    el('btn-cap-next-2').textContent = spType === 'outdoor'
+      ? 'Skip Calibration →'
+      : 'Next: Record Spots →';
+  }
+  if (el('btn-cap-next-3')) {
+    el('btn-cap-next-3').disabled = state.sessionPositions.length === 0 || state.isRecording;
+  }
+  if (el('btn-cap-next-4')) {
+    el('btn-cap-next-4').disabled = state.isRecording;
+    el('btn-cap-next-4').textContent = state.sessionRoomTone
+      ? 'Next: Review & Save →'
+      : 'Skip to Review & Save →';
   }
   if (el('spot-instruction-text')) {
     el('spot-instruction-text').textContent = getSpotInstruction(state.selectedSpot.name, state.rigMode, spType);
@@ -1577,10 +1612,26 @@ function bindEvents() {
   if (el('btn-settings-back')) {
     el('btn-settings-back').onclick = () => switchTab(state.prevTab || 'spaces');
   }
-  if (el('btn-cap-next-1')) el('btn-cap-next-1').onclick = () => setCaptureStep(2);
+  if (el('btn-cap-next-1')) el('btn-cap-next-1').onclick = () => {
+    if (state.spaceType === 'outdoor') setCaptureStep(3);
+    else setCaptureStep(2);
+  };
   if (el('btn-cap-back-2')) el('btn-cap-back-2').onclick = () => setCaptureStep(1);
   if (el('btn-cap-next-2')) el('btn-cap-next-2').onclick = () => setCaptureStep(3);
-  if (el('btn-cap-back-3')) el('btn-cap-back-3').onclick = () => setCaptureStep(2);
+  if (el('btn-cap-back-3')) el('btn-cap-back-3').onclick = () => setCaptureStep(state.spaceType === 'outdoor' ? 1 : 2);
+  if (el('btn-cap-next-3')) el('btn-cap-next-3').onclick = () => setCaptureStep(4);
+  if (el('btn-cap-back-4')) el('btn-cap-back-4').onclick = () => setCaptureStep(3);
+  if (el('btn-cap-next-4')) el('btn-cap-next-4').onclick = () => setCaptureStep(5);
+  if (el('btn-cap-back-5')) el('btn-cap-back-5').onclick = () => setCaptureStep(4);
+  document.querySelectorAll('.wizard-seg').forEach((seg) => {
+    seg.onclick = () => {
+      const target = Number(seg.dataset.capStep);
+      if (state.isRecording) return;
+      if (target <= 2) { setCaptureStep(target); return; }
+      if (target === 3 && (state.spaceType === 'outdoor' || state.calibration)) { setCaptureStep(3); return; }
+      if (target >= 4 && state.sessionPositions.length > 0) { setCaptureStep(target); }
+    };
+  });
   if (el('btn-room-on')) {
     el('btn-room-on').onclick = () => { state.roomBypass = false; applyMixGains(); renderUI(); };
   }
