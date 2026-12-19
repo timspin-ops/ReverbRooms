@@ -22,8 +22,18 @@ on:
           - macos-15
           - macos-26
   push:
+    branches:
+      - main
+    paths-ignore:
+      - "README.md"
+      - "BACKLOG.md"
+      - "*.bat"
     tags:
       - "v*"
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   deploy:
