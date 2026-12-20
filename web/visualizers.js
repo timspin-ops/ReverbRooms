@@ -118,30 +118,46 @@ export function drawWaveOrb(canvas, level, spectrum, waveform, isActive, t, coun
   }
 }
 
-export function drawWaterfall3D(canvas, spectrumDb, bandRT60) {
+export function drawWaterfall3D(canvas, spectrumDb, bandRT60, specData = null) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const slices = 22;
-  const bins = Math.max(8, spectrumDb.length);
+  ctx.fillStyle = '#1a1917';
+  ctx.fillRect(0, 0, w, h);
+
+  const hasRealSTFT = specData && specData.grid && specData.timeSlices > 4 && specData.freqBins > 8;
+  const totalTimeSlices = hasRealSTFT ? specData.timeSlices : 28;
+  const slices = hasRealSTFT ? Math.min(64, totalTimeSlices) : 28;
+  const bins = hasRealSTFT ? specData.freqBins : Math.max(8, spectrumDb.length);
   const leftMargin = 16;
   const usableW = w - 32;
-  const depthX = 42;
-  const depthY = h * 0.36;
+  const depthX = Math.min(54, w * 0.14);
+  const depthY = h * 0.38;
   const baseBottom = h - 22;
-  const sliceW = usableW - depthX * 0.85;
+  const sliceW = usableW - depthX * 0.9;
+  const peakH = h * 0.46;
 
   // Perspective floor grid
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.strokeStyle = 'rgba(246,243,238,0.09)';
   ctx.lineWidth = 1;
-  for (let g = 0; g <= 4; g++) {
-    const f = g / 4;
+  for (let g = 0; g <= 5; g++) {
+    const f = g / 5;
     ctx.beginPath();
     ctx.moveTo(leftMargin + f * sliceW, baseBottom);
     ctx.lineTo(leftMargin + depthX + f * sliceW, baseBottom - depthY);
     ctx.stroke();
   }
+  for (let r = 0; r <= 3; r++) {
+    const df = r / 3;
+    const xO = leftMargin + df * depthX;
+    const yB = baseBottom - df * depthY;
+    ctx.beginPath();
+    ctx.moveTo(xO, yB);
+    ctx.lineTo(xO + sliceW, yB);
+    ctx.stroke();
+  }
 
   for (let s = slices - 1; s >= 0; s--) {
-    const depthFrac = s / (slices - 1);
+    const depthFrac = s / Math.max(1, slices - 1);
+    const srcT = hasRealSTFT ? Math.min(totalTimeSlices - 1, Math.round(depthFrac * (totalTimeSlices - 1))) : s;
     const xOff = leftMargin + depthFrac * depthX;
     const yBase = baseBottom - depthFrac * depthY;
 
@@ -149,43 +165,63 @@ export function drawWaterfall3D(canvas, spectrumDb, bandRT60) {
     ctx.moveTo(xOff, yBase);
     const pts = [];
     for (let b = 0; b < bins; b++) {
-      const bFrac = b / (bins - 1);
-      const bandIdx = Math.min(Math.max(0, Math.floor(bFrac * ((bandRT60.length || 1) - 1))), (bandRT60.length || 1) - 1);
-      const localRT = bandRT60.length ? bandRT60[bandIdx] : 0.6;
-      const timeSec = depthFrac * Math.max(0.4, Math.min(2.6, localRT));
-      const decayDb = -60 * (timeSec / Math.max(0.2, localRT));
-      const rawDb = spectrumDb[Math.min(b, spectrumDb.length - 1)];
-      const levelDb = Math.max(-80, Math.min(0, rawDb + decayDb * 0.45));
-      const norm = (levelDb + 80) / 80;
+      const bFrac = b / Math.max(1, bins - 1);
+      let norm;
+      if (hasRealSTFT) {
+        norm = specData.grid[srcT * bins + b];
+        // Slight visual lift so fine resonant tails stand out clearly above the floor
+        norm = Math.pow(Math.max(0, Math.min(1, norm)), 0.88);
+      } else {
+        const bandIdx = Math.min(Math.max(0, Math.floor(bFrac * ((bandRT60.length || 1) - 1))), (bandRT60.length || 1) - 1);
+        const localRT = bandRT60.length ? bandRT60[bandIdx] : 0.6;
+        const timeSec = depthFrac * Math.max(0.4, Math.min(2.6, localRT));
+        const decayDb = -60 * (timeSec / Math.max(0.2, localRT));
+        const rawDb = spectrumDb[Math.min(b, spectrumDb.length - 1)];
+        const levelDb = Math.max(-80, Math.min(0, rawDb + decayDb * 0.45));
+        norm = (levelDb + 80) / 80;
+      }
       const x = xOff + bFrac * sliceW;
-      const y = yBase - norm * (h * 0.45);
+      const y = yBase - norm * peakH;
       pts.push([x, y]);
       ctx.lineTo(x, y);
     }
     ctx.lineTo(xOff + sliceW, yBase);
     ctx.closePath();
 
-    const skirtGrad = ctx.createLinearGradient(0, yBase - h * 0.45, 0, yBase);
-    skirtGrad.addColorStop(0, `rgba(38,224,245,${0.18 - depthFrac * 0.14})`);
-    skirtGrad.addColorStop(1, 'rgba(10,13,23,0.92)');
+    const skirtGrad = ctx.createLinearGradient(0, yBase - peakH, 0, yBase);
+    skirtGrad.addColorStop(0, `rgba(196,98,54,${0.22 - depthFrac * 0.14})`);
+    skirtGrad.addColorStop(1, 'rgba(26,25,23,0.92)');
     ctx.fillStyle = skirtGrad;
     ctx.fill();
 
     ctx.beginPath();
     pts.forEach(([x, y], idx) => (idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-    const hue = 175 + depthFrac * 95;
-    ctx.strokeStyle = `hsla(${hue}, 92%, ${66 - depthFrac * 24}%, ${0.95 - depthFrac * 0.45})`;
-    ctx.lineWidth = s === 0 ? 2.4 : 1.25;
+    // Architectural Editorial ridge ramp: crisp terracotta/amber front → muted sage tail
+    const hue = 18 + depthFrac * 128;
+    const sat = 72 - depthFrac * 34;
+    const lit = 64 - depthFrac * 20;
+    ctx.strokeStyle = `hsla(${hue}, ${sat}%, ${lit}%, ${0.95 - depthFrac * 0.35})`;
+    ctx.lineWidth = s === 0 ? 1.9 : 0.95;
     ctx.stroke();
   }
 
-  // Frequency axis markers
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  // Frequency axis markers (25 Hz .. 18 kHz log scale)
+  ctx.fillStyle = 'rgba(246,243,238,0.62)';
   ctx.font = '500 10px ui-monospace, monospace';
   ctx.textAlign = 'center';
-  [['60Hz', 0.05], ['250Hz', 0.28], ['1kHz', 0.52], ['4kHz', 0.76], ['16kHz', 0.96]].forEach(([lbl, frac]) => {
+  const freqLabels = hasRealSTFT
+    ? [['40Hz', 0.07], ['125Hz', 0.24], ['500Hz', 0.45], ['2kHz', 0.66], ['8kHz', 0.87]]
+    : [['60Hz', 0.05], ['250Hz', 0.28], ['1kHz', 0.52], ['4kHz', 0.76], ['16kHz', 0.96]];
+  freqLabels.forEach(([lbl, frac]) => {
     ctx.fillText(lbl, leftMargin + frac * sliceW, h - 5);
   });
+
+  if (hasRealSTFT) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(246,243,238,0.5)';
+    ctx.fillText(`0s`, leftMargin + sliceW + 10, baseBottom);
+    ctx.fillText(`${specData.durationSec.toFixed(1)}s`, leftMargin + depthX + sliceW + 6, baseBottom - depthY + 4);
+  }
 }
 
 export function drawETCRadar(canvas, etcEnvelope, reflections) {
@@ -467,10 +503,10 @@ export class Floorplan3DStage {
       ctx.fillText(pos.name, pt.x, pt.y + 12);
     }
 
-    // Source 3D Orb
+    // Speaker 3D Orb
     ctx.fillStyle = THEME.card; ctx.strokeStyle = THEME.cyan; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(spkP.x, spkP.y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = THEME.cyan; ctx.fillText('Source', spkP.x, spkP.y - 14);
+    ctx.fillStyle = THEME.cyan; ctx.fillText('Speaker', spkP.x, spkP.y - 14);
 
     // Listener 3D Orb
     ctx.save();
@@ -478,8 +514,10 @@ export class Floorplan3DStage {
     ctx.fillStyle = THEME.mint;
     ctx.beginPath(); ctx.arc(lstP.x, lstP.y, 13, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-    ctx.fillStyle = '#051014'; ctx.font = '800 9px system-ui, sans-serif';
-    ctx.fillText('YOU', lstP.x, lstP.y + 3);
+    ctx.fillStyle = '#051014'; ctx.font = '800 8px system-ui, sans-serif';
+    ctx.fillText('EAR', lstP.x, lstP.y + 3);
+    ctx.fillStyle = THEME.mint; ctx.font = '600 10px ui-monospace, monospace';
+    ctx.fillText('Listener', lstP.x, lstP.y - 17);
 
     // 3D Telemetry HUD
     const d3d = Math.hypot(room.listenerX - room.speakerX, room.listenerY - room.speakerY, this.listenerHeight - 0.32);

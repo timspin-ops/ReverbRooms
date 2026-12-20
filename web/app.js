@@ -72,6 +72,7 @@ const state = {
   sessionRoomTone: null,
   liveMicStatus: 'Off',
   liveMicLevel: 0,
+  liveMicGainValue: 2.2,
   isRecordingTake: false,
   lastTake: null
 };
@@ -92,8 +93,11 @@ let activeFileSource = null;
 let liveMicStream = null;
 let liveMicSource = null;
 let liveMicGain = null;
+let liveMicComp = null;
 let liveMicAnalyser = null;
 let liveMicWaveBins = null;
+let waterfallSpecCacheKey = '';
+let waterfallSpecCache = null;
 let workletLoaded = false;
 
 let holoEngine = null;
@@ -425,8 +429,9 @@ function applyMixGains() {
     return;
   }
   const m = state.wetMix;
-  dryGain.gain.value = 1 - m * 0.62;
-  wetGain.gain.value = m * 0.95;
+  // Equal-power crossfade so dry/wet never dips in loudness around 50%
+  dryGain.gain.value = Math.cos(m * Math.PI * 0.5);
+  wetGain.gain.value = Math.sin(m * Math.PI * 0.5) * 1.15;
   if (roomToneGain) roomToneGain.gain.value = state.roomToneMix * 0.25;
 }
 
@@ -985,7 +990,16 @@ async function setLiveMic(enabled) {
 
       liveMicSource = audioCtx.createMediaStreamSource(liveMicStream);
       liveMicGain = audioCtx.createGain();
-      liveMicGain.gain.value = useEchoCancel ? 1.15 : 1.75;
+      const baseGain = state.liveMicGainValue ?? 2.2;
+      liveMicGain.gain.value = useEchoCancel ? Math.max(0.8, baseGain * 0.72) : baseGain;
+
+      // Gentle vocal leveler so soft speech is audible and sudden peaks stay smooth (never wonky/pumping)
+      liveMicComp = audioCtx.createDynamicsCompressor();
+      liveMicComp.threshold.value = -20;
+      liveMicComp.knee.value = 12;
+      liveMicComp.ratio.value = 3.0;
+      liveMicComp.attack.value = 0.008;
+      liveMicComp.release.value = 0.18;
 
       liveMicAnalyser = audioCtx.createAnalyser();
       liveMicAnalyser.fftSize = 512;
@@ -1001,9 +1015,10 @@ async function setLiveMic(enabled) {
       } else {
         liveMicSource.connect(liveMicGain);
       }
-      // Route analyser AFTER gain on the live destination path so iOS WebKit always pulls frames
-      liveMicGain.connect(liveMicAnalyser);
-      liveMicGain.connect(masterBus);
+      // Route gain -> vocal leveler -> analyser -> masterBus so iOS WebKit always pulls frames
+      liveMicGain.connect(liveMicComp);
+      liveMicComp.connect(liveMicAnalyser);
+      liveMicComp.connect(masterBus);
 
       // On iOS WKWebView, resume AFTER creating & connecting MediaStreamSource
       if (audioCtx.state !== 'running') {
@@ -1027,6 +1042,7 @@ async function setLiveMic(enabled) {
     if (holoEngine) holoEngine.frameIntervalMs = 32;
     if (liveMicSource) { try { liveMicSource.disconnect(); } catch {} liveMicSource = null; }
     if (liveMicGain) { try { liveMicGain.disconnect(); } catch {} liveMicGain = null; }
+    if (liveMicComp) { try { liveMicComp.disconnect(); } catch {} liveMicComp = null; }
     if (liveMicStream) { liveMicStream.getTracks().forEach((t) => t.stop()); liveMicStream = null; }
     liveMicAnalyser = null;
     liveMicWaveBins = null;
@@ -1265,7 +1281,8 @@ function populateSpaceSelect(selectEl, selectedId) {
       const rt = r.positions?.length
         ? (r.positions.reduce((a, p) => a + p.rt60, 0) / r.positions.length).toFixed(2)
         : (r._preset?.rt60Mid ? r._preset.rt60Mid.toFixed(2) : '0.00');
-      opt.textContent = `${r.name} (${rt}s)`;
+      const shortName = r.name.length > 28 ? r.name.replace(/\s*\([^)]*\)\s*/g, '').trim() : r.name;
+      opt.textContent = `${shortName} · ${rt}s`;
       grp.appendChild(opt);
     });
     selectEl.appendChild(grp);
@@ -1442,7 +1459,7 @@ function renderUI() {
   const geoLabel = GEOMETRY_LABELS[getSpaceGeometry(room)] || 'Acoustic Geometry';
   if (el('home-plate-eyebrow')) el('home-plate-eyebrow').textContent = geoLabel;
   if (el('home-plate-title')) el('home-plate-title').textContent = roomName;
-  if (el('live-plate-eyebrow')) el('live-plate-eyebrow').textContent = state.standingMode === 'separate' ? `${geoLabel} · Separate Mic & Speaker` : `${geoLabel} · Standing Inside`;
+  if (el('live-plate-eyebrow')) el('live-plate-eyebrow').textContent = state.standingMode === 'separate' ? `${geoLabel} · Speaker & Listener` : `${geoLabel} · Standing Inside`;
   if (el('live-plate-title')) el('live-plate-title').textContent = roomName;
   if (el('analysis-plate-eyebrow')) el('analysis-plate-eyebrow').textContent = `${geoLabel} · Acoustic Monograph`;
   if (el('analysis-plate-title')) el('analysis-plate-title').textContent = roomName;
@@ -1454,8 +1471,8 @@ function renderUI() {
   if (el('stand-separate')) el('stand-separate').classList.toggle('selected', state.standingMode === 'separate');
   if (el('standing-mode-desc')) {
     el('standing-mode-desc').textContent = state.standingMode === 'separate'
-      ? 'Mic and speaker are positioned separately. Drag them in the drawer below.'
-      : 'Sound and ears are in the exact same spot, as if you’re really standing there.';
+      ? 'Speaker and listener are positioned separately. Drag them in the drawer below.'
+      : 'Speaker and listener share the exact same spot, as if you’re really standing there.';
   }
   if (el('btn-delete-selected-space')) {
     el('btn-delete-selected-space').classList.toggle('hidden', !room || Boolean(room.isDemo));
@@ -1649,9 +1666,26 @@ function renderUI() {
     el('kpi-tag').textContent = room.acousticTag;
 
     if (state.activeTab === 'analysis') {
-      drawWaterfall3D(el('waterfall-canvas'), pos.spectrumDb, pos.bandRT60);
+      const irSamples = pos.irLeft || pos.irSamples;
+      const sr = room.sampleRate || 48000;
+      const cacheKey = `${room.id}:${irSamples?.length || 0}:${sr}`;
+      if (irSamples && irSamples.length > 256) {
+        if (waterfallSpecCacheKey !== cacheKey) {
+          waterfallSpecCache = AcousticDSP.computeIRSpectrogram(irSamples, sr, 160, 192, 4096);
+          waterfallSpecCacheKey = cacheKey;
+        }
+      } else {
+        waterfallSpecCache = null;
+        waterfallSpecCacheKey = '';
+      }
+      if (el('waterfall-meta')) {
+        el('waterfall-meta').textContent = waterfallSpecCache
+          ? `${waterfallSpecCache.fftSize}-pt FFT · ${waterfallSpecCache.rawBins.toLocaleString()} bins · ${waterfallSpecCache.timeSlices} slices · ${waterfallSpecCache.durationSec.toFixed(1)}s`
+          : '32,768-pt FFT spectrum';
+      }
+      drawWaterfall3D(el('waterfall-canvas'), pos.spectrumDb, pos.bandRT60, waterfallSpecCache);
       drawETCRadar(el('etc-canvas'), pos.etcEnvelope, pos.reflections);
-      drawFrequencyResonance(el('freq-canvas'), pos.spectrumDb);
+      drawFrequencyResonance(el('freq-canvas'), pos.hiResSpectrumDb || pos.spectrumDb);
       drawLiveAbsorptionHistory(el('absorption-canvas'), state.absorptionHistory);
     }
 
@@ -2009,6 +2043,17 @@ function bindEvents() {
     applyMixGains();
     syncRoomTonePlayback();
   };
+  if (el('sl-mic-gain')) {
+    el('sl-mic-gain').oninput = (e) => {
+      state.liveMicGainValue = parseFloat(e.target.value);
+      if (el('val-mic-gain')) el('val-mic-gain').textContent = `${state.liveMicGainValue.toFixed(1)}x`;
+      if (liveMicGain) {
+        liveMicGain.gain.value = state.speakerSafeMode
+          ? Math.max(0.8, state.liveMicGainValue * 0.72)
+          : state.liveMicGainValue;
+      }
+    };
+  }
 
   if (el('btn-record-take')) el('btn-record-take').onclick = toggleTakeRecording;
   if (el('btn-play-export-ir')) el('btn-play-export-ir').onclick = () => el('btn-export-wav')?.click();

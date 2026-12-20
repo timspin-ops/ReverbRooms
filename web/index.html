@@ -393,6 +393,12 @@
             <span id="mic-mode-hint" class="muted-xs" style="align-self:center;">Clean audio, zero echo chopping.</span>
           </div>
 
+          <div class="slider-row">
+            <span>Mic Level</span>
+            <input id="sl-mic-gain" type="range" min="0.5" max="4.5" step="0.1" value="2.2" />
+            <span id="val-mic-gain" class="mono">2.2x</span>
+          </div>
+
           <div class="audition-row">
             <button class="btn-soft" data-preset="Voice" type="button">Voice</button>
             <button class="btn-soft" data-preset="Chord" type="button">Chord</button>
@@ -491,7 +497,7 @@
             </div>
             <div class="chip-row">
               <button id="stand-same" class="chip selected" type="button">Standing Together</button>
-              <button id="stand-separate" class="chip" type="button">Separate Source &amp; Listener</button>
+              <button id="stand-separate" class="chip" type="button">Separate Speaker &amp; Listener</button>
             </div>
             <div class="dims-bar">
               <button id="seat-a" class="chip selected" type="button">Seat A</button>
@@ -547,7 +553,10 @@
 
         <div class="grid-2">
           <div class="card">
-            <h3>Decay Waterfall</h3>
+            <div class="card-head">
+              <h3>Decay Waterfall</h3>
+              <span id="waterfall-meta" class="muted-xs mono">4096-pt FFT · 2,048 bins · 160 slices</span>
+            </div>
             <canvas id="waterfall-canvas" class="viz-canvas tall"></canvas>
           </div>
           <div class="card">
@@ -656,7 +665,7 @@
           <div class="help-block">
             <p class="muted-sm"><b>Room vs. Space:</b> Choose <b>Enclosed Room</b> for walls, ceilings, and halls (calibrates your speaker first). Choose <b>Open-Air Space</b> for canyons, courtyards, and stone circles.</p>
             <p class="muted-sm"><b>Move iPhone (recommended):</b> Place your Bluetooth speaker once and walk to each spot holding the iPhone by its sides with the bottom microphone edge clear.</p>
-            <p class="muted-sm"><b>Standing There:</b> By default, Play puts your voice and ears in the same spot so you feel inside the space. Switch to <b>Move Mic &amp; Speaker</b> to explore them separately.</p>
+            <p class="muted-sm"><b>Standing There:</b> By default, Play puts Speaker and Listener in the same spot so you feel inside the space. Open the Advanced drawer to separate <b>Speaker &amp; Listener</b>.</p>
           </div>
         </div>
       </section>

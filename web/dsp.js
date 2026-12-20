@@ -751,13 +751,14 @@ export const AcousticDSP = (() => {
     return 0.45;
   }
 
-  function computeLogSpectrum(ir, sampleRate, bins = 64) {
-    const fftSize = 8192;
-    const re = new Float32Array(fftSize), im = new Float32Array(fftSize);
-    for (let i = 0; i < Math.min(ir.length, fftSize); i++) re[i] = ir[i];
+  function computeLogSpectrum(ir, sampleRate, bins = 64, fftSize = 32768) {
+    // 32,768-pt FFT gives 1.46 Hz/bin resolution at 48 kHz so low-end standing waves are sharply resolved.
+    const size = Math.max(1024, fftSize);
+    const re = new Float32Array(size), im = new Float32Array(size);
+    for (let i = 0; i < Math.min(ir.length, size); i++) re[i] = ir[i];
     fft(re, im, false);
 
-    const half = fftSize >> 1;
+    const half = size >> 1;
     const mags = new Float32Array(half);
     let maxMag = 1e-6;
     for (let k = 1; k < half; k++) {
@@ -769,12 +770,12 @@ export const AcousticDSP = (() => {
     for (let k = 1; k < half; k++) magDb[k] = Math.max(-80, 20 * Math.log10(Math.max(1e-5, mags[k] / maxMag)));
 
     const result = new Array(bins).fill(-80);
-    const fMin = 40, fMax = Math.min(18000, sampleRate * 0.45);
+    const fMin = 30, fMax = Math.min(18000, sampleRate * 0.45);
     for (let b = 0; b < bins; b++) {
       const f0 = fMin * Math.pow(fMax / fMin, b / bins);
       const f1 = fMin * Math.pow(fMax / fMin, (b + 1) / bins);
-      const k0 = Math.max(1, Math.floor((f0 * fftSize) / sampleRate));
-      const k1 = Math.min(half - 1, Math.max(k0, Math.floor((f1 * fftSize) / sampleRate)));
+      const k0 = Math.max(1, Math.floor((f0 * size) / sampleRate));
+      const k1 = Math.min(half - 1, Math.max(k0, Math.floor((f1 * size) / sampleRate)));
       let sum = 0;
       for (let k = k0; k <= k1; k++) sum += magDb[k];
       result[b] = sum / (k1 - k0 + 1);
@@ -876,10 +877,11 @@ export const AcousticDSP = (() => {
     }
     reflections.sort((a, b) => a.timeMs - b.timeMs);
 
-    const spectrumDb = computeLogSpectrum(tail, sampleRate, 64);
+    const spectrumDb = computeLogSpectrum(tail, sampleRate, 64, 32768);
+    const hiResSpectrumDb = computeLogSpectrum(tail, sampleRate, 192, 32768);
     const bandCenters = [125, 250, 500, 1000, 2000, 4000];
     const bandRT60 = bandCenters.map((fc) => {
-      const idx = Math.min(63, Math.max(0, Math.floor((Math.log10(fc / 40) / Math.log10(18000 / 40)) * 63)));
+      const idx = Math.min(63, Math.max(0, Math.floor((Math.log10(fc / 30) / Math.log10(18000 / 30)) * 63)));
       const tilt = Math.max(0.45, Math.min(1.55, 1.0 + (spectrumDb[idx] + 24) * 0.018));
       return Math.max(0.12, Math.min(5.5, rt60 * tilt));
     });
@@ -888,7 +890,7 @@ export const AcousticDSP = (() => {
 
     return {
       rt60, edt, clarityC50, warmthBR, envelopment,
-      bandRT60, etcEnvelope, reflections, spectrumDb,
+      bandRT60, etcEnvelope, reflections, spectrumDb, hiResSpectrumDb,
       acousticTag: classifyTag(rt60, spectrumDb)
     };
   }
@@ -1063,11 +1065,11 @@ export const AcousticDSP = (() => {
     }
 
     if (wetOnly) {
-      // Only tame excessive L2 energy on giant rooms; preserve natural quietness of dry rooms
+      // Smooth L2 loudness matching across dry rooms and vast cathedrals so switching spaces stays even
       let totalE = 0;
       for (let i = 0; i < maxLen; i++) totalE += outL[i] * outL[i] + outR[i] * outR[i];
       const l2 = Math.sqrt(totalE * 0.5);
-      const gain = l2 > 0.42 ? (0.42 / l2) : Math.min(1.0, 0.32 / Math.max(0.24, l2));
+      const gain = l2 > 0.48 ? (0.48 / l2) : Math.min(1.4, 0.38 / Math.max(0.22, l2));
       for (let i = 0; i < maxLen; i++) { outL[i] *= gain; outR[i] *= gain; }
     }
 
@@ -1176,11 +1178,10 @@ export const AcousticDSP = (() => {
     return { rms, wave, bars };
   }
 
-  function computeIRSpectrogram(ir, sampleRate = 48000, timeSlices = 72, freqBins = 64) {
+  function computeIRSpectrogram(ir, sampleRate = 48000, timeSlices = 160, freqBins = 192, fftSize = 4096) {
     if (!ir || !ir.length) {
-      return { timeSlices, freqBins, durationSec: 1.0, grid: new Float32Array(timeSlices * freqBins) };
+      return { timeSlices, freqBins, fftSize, rawBins: fftSize >> 1, durationSec: 1.0, grid: new Float32Array(timeSlices * freqBins) };
     }
-    const fftSize = 1024;
     const half = fftSize >> 1;
     const hann = new Float32Array(fftSize);
     for (let i = 0; i < fftSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)));
@@ -1190,8 +1191,8 @@ export const AcousticDSP = (() => {
     const rawDb = new Float32Array(timeSlices * freqBins);
     let globalPeak = 1e-7;
 
-    const fMin = 40;
-    const fMax = Math.min(16000, sampleRate * 0.44);
+    const fMin = 25;
+    const fMax = Math.min(18000, sampleRate * 0.45);
     const binRanges = [];
     for (let b = 0; b < freqBins; b++) {
       const f0 = fMin * Math.pow(fMax / fMin, b / freqBins);
@@ -1207,8 +1208,8 @@ export const AcousticDSP = (() => {
 
     for (let t = 0; t < timeSlices; t++) {
       const frac = t / Math.max(1, timeSlices - 1);
-      // Slight power curve gives fine resolution on direct + early wall reflections
-      const center = Math.floor(Math.pow(frac, 1.35) * (maxSample - fftSize * 0.5));
+      // Slight power curve gives fine resolution on direct + early wall reflections AND full tail
+      const center = Math.floor(Math.pow(frac, 1.32) * (maxSample - fftSize * 0.5));
       const start = Math.max(0, center - (fftSize >> 1));
       re.fill(0);
       im.fill(0);
@@ -1230,12 +1231,12 @@ export const AcousticDSP = (() => {
     }
 
     const grid = new Float32Array(timeSlices * freqBins);
-    const minDb = -72;
+    const minDb = -78;
     for (let i = 0; i < rawDb.length; i++) {
       const db = 20 * Math.log10(Math.max(1e-7, rawDb[i] / globalPeak));
       grid[i] = Math.max(0, Math.min(1, (db - minDb) / -minDb));
     }
-    return { timeSlices, freqBins, durationSec, grid };
+    return { timeSlices, freqBins, fftSize, rawBins: half, durationSec, grid };
   }
 
   function generatePingBurst(sampleRate = 48000, pingCount = 5, spacingSec = 0.72) {
