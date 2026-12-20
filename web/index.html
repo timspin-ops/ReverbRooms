@@ -54,7 +54,7 @@
       <section id="tab-spaces" class="tab-panel active">
         <div class="hero">
           <h2>Step inside any room’s real echo.</h2>
-          <p>Speak or play audio inside 52 historic landmarks, caves, and studios — or walk around your own room with an iPhone and Bluetooth speaker to save it forever.</p>
+          <p>Speak or play audio inside <b>40 real measured spaces</b> from the University of York OpenAIR archive and 52 modeled landmarks — or record your own room with an iPhone to unlock walk-in AR.</p>
           <div class="hero-actions">
             <button id="btn-go-play" class="btn btn-primary" type="button">Play in a Space</button>
             <button id="btn-go-capture" class="btn btn-secondary" type="button">Record a Room</button>
@@ -96,6 +96,8 @@
 
           <div id="catalog-filters" class="filter-strip" role="tablist" aria-label="Space categories">
             <button class="filter-pill active" data-cat="all" type="button">All</button>
+            <button class="filter-pill" data-cat="measured" type="button">Measured (OpenAIR)</button>
+            <button class="filter-pill" data-cat="modeled" type="button">Modeled</button>
             <button class="filter-pill" data-cat="mine" type="button">My Spaces</button>
             <button class="filter-pill" data-cat="ancient" type="button">Ancient &amp; Open-Air</button>
             <button class="filter-pill" data-cat="hall" type="button">Halls &amp; Domes</button>
@@ -454,7 +456,7 @@
                 <button id="ov-resonance" class="chip" type="button">Resonances</button>
               </div>
             </div>
-            <p class="muted-xs">Play a low tone to hear which bass notes build up and boom inside this space, and watch the wave move in real time.</p>
+            <p class="muted-xs" id="play-room-booms-note">Play a low tone to hear which bass notes build up inside this space. Full walk-in AR standing-wave scanning is available on rooms you record yourself.</p>
             <div id="standing-quick-bar" class="mode-bar hidden">
               <span class="label-sm">Boom Frequencies</span>
               <div id="standing-quick-modes" class="chip-row"></div>
@@ -492,7 +494,7 @@
           <summary>Advanced: Spatial Position &amp; Stereo Width</summary>
           <div class="drawer-body">
             <div class="card-head">
-              <span class="muted-xs" id="floorplan-hint">Optional — drag to model a speaker talking from one side of the room while you listen from another.</span>
+              <span class="muted-xs" id="floorplan-hint">Available on every space — drag to place the <b>Speaker</b> and <b>Listener</b> apart to hear direct vs. distant echo balance.</span>
               <span id="live-state-pill" class="badge-flat">Idle</span>
             </div>
             <div class="chip-row">
@@ -575,7 +577,7 @@
           <div class="card-head">
             <div>
               <h3>Find Room Booms (Standing Waves)</h3>
-              <p class="muted-xs">Pick a low note (35–450 Hz) and play it aloud to hear where bass builds up — or lock 0 dB and move furniture/bass traps to see real absorption.</p>
+              <p class="muted-xs" id="analysis-room-booms-note">Pick a low note (35–450 Hz) to hear room resonances. Full walk-in AR scanning &amp; live room mapping is only enabled for rooms you record yourself.</p>
             </div>
             <span id="res-delta-readout" class="badge-flat">Ready</span>
           </div>
@@ -666,6 +668,15 @@
             <p class="muted-sm"><b>Room vs. Space:</b> Choose <b>Enclosed Room</b> for walls, ceilings, and halls (calibrates your speaker first). Choose <b>Open-Air Space</b> for canyons, courtyards, and stone circles.</p>
             <p class="muted-sm"><b>Move iPhone (recommended):</b> Place your Bluetooth speaker once and walk to each spot holding the iPhone by its sides with the bottom microphone edge clear.</p>
             <p class="muted-sm"><b>Standing There:</b> By default, Play puts Speaker and Listener in the same spot so you feel inside the space. Open the Advanced drawer to separate <b>Speaker &amp; Listener</b>.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Credits &amp; Acoustic Sources</h3>
+          <div class="help-block">
+            <p class="muted-sm"><b>Measured Captures (40 spaces):</b> Real on-site impulse responses sourced from the <b>Open Acoustic Impulse Response (OpenAIR) Library</b>, hosted by the Audiolab at the University of York (<a href="https://openair.hosted.york.ac.uk/" target="_blank" rel="noopener" style="color:var(--accent);">openair.hosted.york.ac.uk</a>). Used under Creative Commons Attribution licenses (CC BY). B-format Ambisonic captures are decoded to stereo; files are trimmed to the direct peak and peak-normalized for clean playback.</p>
+            <p class="muted-sm"><b>Modeled Approximations (52 spaces):</b> Procedurally synthesized in math from published architectural dimensions, RT60 ranges, and surface characteristics where no open field recording is bundled. They are acoustic approximations, not on-site recordings.</p>
+            <p class="muted-xs" id="openair-credits-list"></p>
           </div>
         </div>
       </section>

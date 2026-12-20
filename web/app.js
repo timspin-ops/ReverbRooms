@@ -1,4 +1,4 @@
-import { AcousticDSP, ROOM_PRESETS } from './dsp.js';
+import { AcousticDSP, ROOM_PRESETS, OPENAIR_PRESETS } from './dsp.js';
 import {
   drawWaterfall3D, drawETCRadar, drawFrequencyResonance,
   Floorplan3DStage, drawLiveOutputMeter, drawCaptureComparison,
@@ -228,8 +228,91 @@ function syncStandingModeOverlay(room = getSelectedRoom()) {
   }
 }
 
+function parseWavBuffer(arrayBuf) {
+  const view = new DataView(arrayBuf);
+  const str = (o, n) => String.fromCharCode(...new Uint8Array(arrayBuf, o, n));
+  if (str(0, 4) !== 'RIFF' || str(8, 4) !== 'WAVE') throw new Error('Invalid WAV');
+  let off = 12, fmt = null, dataOff = 0, dataLen = 0;
+  while (off + 8 <= arrayBuf.byteLength) {
+    const id = str(off, 4);
+    const sz = view.getUint32(off + 4, true);
+    if (id === 'fmt ') {
+      const audioFormat = view.getUint16(off + 8, true);
+      const channels = view.getUint16(off + 10, true);
+      const sampleRate = view.getUint32(off + 12, true);
+      const bitsPerSample = view.getUint16(off + 22, true);
+      fmt = { audioFormat, channels, sampleRate, bitsPerSample };
+    } else if (id === 'data') {
+      dataOff = off + 8;
+      dataLen = Math.min(sz, arrayBuf.byteLength - dataOff);
+    }
+    off += 8 + sz + (sz & 1);
+  }
+  if (!fmt || !dataLen) throw new Error('Incomplete WAV');
+  const bps = fmt.bitsPerSample >> 3;
+  const frames = Math.floor(dataLen / (bps * fmt.channels));
+  const left = new Float32Array(frames);
+  const right = new Float32Array(frames);
+  const u8 = new Uint8Array(arrayBuf);
+  for (let i = 0; i < frames; i++) {
+    const base = dataOff + i * bps * fmt.channels;
+    for (let c = 0; c < Math.min(2, fmt.channels); c++) {
+      const p = base + c * bps;
+      let v = 0;
+      if (fmt.audioFormat === 3 && fmt.bitsPerSample === 32) v = view.getFloat32(p, true);
+      else if (fmt.bitsPerSample === 16) v = view.getInt16(p, true) / 32768.0;
+      else if (fmt.bitsPerSample === 24) {
+        let s = u8[p] | (u8[p + 1] << 8) | (u8[p + 2] << 16);
+        if (s & 0x800000) s |= 0xff000000;
+        v = s / 8388608.0;
+      }
+      if (c === 0) left[i] = v;
+      else right[i] = v;
+    }
+    if (fmt.channels === 1) right[i] = left[i];
+  }
+  return { left, right, sampleRate: fmt.sampleRate, channels: fmt.channels };
+}
+
+function loadMeasuredIR(room) {
+  if (!room || !room.irUrl || room._measuredLoaded || room._measuredLoading) return;
+  room._measuredLoading = true;
+  fetch(room.irUrl)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.arrayBuffer();
+    })
+    .then((buf) => {
+      const decoded = parseWavBuffer(buf);
+      const analysis = AcousticDSP.analyze(decoded.left, decoded.sampleRate);
+      room.sampleRate = decoded.sampleRate;
+      room.acousticTag = analysis.acousticTag;
+      room.positions = [{
+        name: decoded.channels > 1 ? 'Measured Stereo' : 'Measured Mono',
+        x: 0.5, y: 0.58,
+        irLeft: decoded.left,
+        irRight: decoded.right,
+        ...analysis
+      }];
+      room._measuredLoaded = true;
+      room._measuredLoading = false;
+      waterfallSpecCacheKey = '';
+      if (state.selectedRoomId === room.id) {
+        syncConvolverIR();
+        renderUI();
+      }
+    })
+    .catch(() => {
+      room._measuredLoading = false;
+    });
+}
+
 function ensureRoomHydrated(room) {
-  if (!room || !room.isDemo || (room.positions && room.positions.length) || !room._preset) return;
+  if (!room || !room.isDemo) return;
+  if (room.irUrl && !room._measuredLoaded) {
+    loadMeasuredIR(room);
+  }
+  if ((room.positions && room.positions.length) || !room._preset) return;
   const sr = room.sampleRate || 48000;
   const preset = room._preset;
   const center = AcousticDSP.synthesizeStereoRoomIR(preset, sr, 0);
@@ -245,12 +328,17 @@ function ensureRoomHydrated(room) {
 
 function buildDemoRooms() {
   const sr = 48000;
-  return ROOM_PRESETS.map((preset) => ({
-    id: uid(),
+  const mapPreset = (preset, sourceTag) => ({
+    id: preset.id || uid(),
     name: preset.name,
     sampleRate: sr,
     spaceType: preset.spaceType || 'indoor',
     geometry: preset.geometry || (preset.spaceType === 'outdoor' ? 'canyon' : 'room'),
+    source: sourceTag,
+    irUrl: preset.irUrl || null,
+    credit: preset.credit || null,
+    license: preset.license || null,
+    sourceUrl: preset.sourceUrl || null,
     provenance: preset.provenance || '',
     dims: preset.dims ? { ...preset.dims } : { l: 4.8, w: 3.6, h: 2.6 },
     speakerX: 0.5, speakerY: 0.18,
@@ -262,7 +350,11 @@ function buildDemoRooms() {
     isDemo: true,
     _preset: preset,
     positions: []
-  }));
+  });
+  return [
+    ...OPENAIR_PRESETS.map((p) => mapPreset(p, 'openair')),
+    ...ROOM_PRESETS.map((p) => mapPreset(p, 'modeled'))
+  ];
 }
 
 function saveStore() {
@@ -1269,7 +1361,8 @@ function populateSpaceSelect(selectEl, selectedId) {
   if (!selectEl) return;
   selectEl.innerHTML = '';
   const mine = state.rooms.filter((r) => !r.isDemo);
-  const presets = state.rooms.filter((r) => r.isDemo);
+  const measured = state.rooms.filter((r) => r.isDemo && r.source === 'openair');
+  const modeled = state.rooms.filter((r) => r.isDemo && r.source !== 'openair');
 
   const appendGroup = (label, items) => {
     if (!items.length) return;
@@ -1288,7 +1381,8 @@ function populateSpaceSelect(selectEl, selectedId) {
     selectEl.appendChild(grp);
   };
   appendGroup('My Recorded Spaces', mine);
-  appendGroup('Famous & Studio Spaces', presets);
+  appendGroup(`Measured Captures · OpenAIR (${measured.length})`, measured);
+  appendGroup(`Modeled Approximations (${modeled.length})`, modeled);
   if (selectedId && [...selectEl.options].some((o) => o.value === selectedId)) {
     selectEl.value = selectedId;
   }
@@ -1391,9 +1485,15 @@ function renderRuledSpacesIndex(selectedId) {
   const q = (state.catalogSearch || '').trim().toLowerCase();
   const cat = state.catalogFilter || 'all';
   const filtered = state.rooms.filter((r) => {
-    if (cat !== 'all' && classifySpaceCategory(r) !== cat) return false;
+    if (cat === 'measured') {
+      if (!(r.isDemo && r.source === 'openair')) return false;
+    } else if (cat === 'modeled') {
+      if (!(r.isDemo && r.source !== 'openair')) return false;
+    } else if (cat !== 'all' && classifySpaceCategory(r) !== cat) {
+      return false;
+    }
     if (q) {
-      const hay = `${r.name} ${r.provenance || ''} ${r.acousticTag || ''}`.toLowerCase();
+      const hay = `${r.name} ${r.provenance || ''} ${r.acousticTag || ''} ${r.source || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1416,9 +1516,14 @@ function renderRuledSpacesIndex(selectedId) {
     row.className = `index-row${r.id === selectedId ? ' active' : ''}`;
     const geoLabel = GEOMETRY_LABELS[getSpaceGeometry(r)] || 'Room';
     const subText = r.isDemo ? `${geoLabel} · ${r.provenance || r.acousticTag || ''}` : `My Recording · ${r.positions?.length || 0} spot(s)`;
+    const srcBadge = !r.isDemo
+      ? ''
+      : (r.source === 'openair'
+        ? '<span class="badge-measured">Measured</span>'
+        : '<span class="badge-modeled">Modeled</span>');
     row.innerHTML = `
       <span class="index-main">
-        <span class="index-name">${r.name}</span>
+        <span class="index-name">${r.name}${srcBadge}</span>
         <span class="index-sub">${subText}</span>
       </span>
       <span class="index-right">
@@ -1457,12 +1562,17 @@ function renderUI() {
     el('space-summary-desc').textContent = room?.provenance || `${room?.acousticTag || 'Space'} · Acoustic Profile`;
   }
   const geoLabel = GEOMETRY_LABELS[getSpaceGeometry(room)] || 'Acoustic Geometry';
-  if (el('home-plate-eyebrow')) el('home-plate-eyebrow').textContent = geoLabel;
+  const sourceLabel = !room?.isDemo ? 'My Recording' : (room.source === 'openair' ? 'Measured · OpenAIR' : 'Modeled Approx.');
+  if (el('home-plate-eyebrow')) el('home-plate-eyebrow').textContent = `${geoLabel} · ${sourceLabel}`;
   if (el('home-plate-title')) el('home-plate-title').textContent = roomName;
-  if (el('live-plate-eyebrow')) el('live-plate-eyebrow').textContent = state.standingMode === 'separate' ? `${geoLabel} · Speaker & Listener` : `${geoLabel} · Standing Inside`;
+  if (el('live-plate-eyebrow')) el('live-plate-eyebrow').textContent = state.standingMode === 'separate' ? `${geoLabel} · Speaker & Listener` : `${sourceLabel}`;
   if (el('live-plate-title')) el('live-plate-title').textContent = roomName;
-  if (el('analysis-plate-eyebrow')) el('analysis-plate-eyebrow').textContent = `${geoLabel} · Acoustic Monograph`;
+  if (el('analysis-plate-eyebrow')) el('analysis-plate-eyebrow').textContent = `${geoLabel} · ${sourceLabel}`;
   if (el('analysis-plate-title')) el('analysis-plate-title').textContent = roomName;
+  if (el('openair-credits-list') && !el('openair-credits-list').dataset.filled) {
+    el('openair-credits-list').textContent = `Bundled OpenAIR spaces (${OPENAIR_PRESETS.length}): ${OPENAIR_PRESETS.map((p) => p.name).join(', ')}. All attributed under CC BY 4.0 via OpenAIR, University of York.`;
+    el('openair-credits-list').dataset.filled = '1';
+  }
   renderSpaceSilhouette(el('home-silhouette-svg'), room);
   renderSpaceSilhouette(el('live-silhouette-svg'), room);
   renderSpaceSilhouette(el('analysis-silhouette-svg'), room);
@@ -1473,6 +1583,19 @@ function renderUI() {
     el('standing-mode-desc').textContent = state.standingMode === 'separate'
       ? 'Speaker and listener are positioned separately. Drag them in the drawer below.'
       : 'Speaker and listener share the exact same spot, as if you’re really standing there.';
+  }
+  const canWalkInAR = Boolean(room && !room.isDemo);
+  if (el('btn-open-ar-live')) el('btn-open-ar-live').classList.toggle('hidden', !canWalkInAR);
+  if (el('btn-open-ar-analysis')) el('btn-open-ar-analysis').classList.toggle('hidden', !canWalkInAR);
+  if (el('play-room-booms-note')) {
+    el('play-room-booms-note').textContent = canWalkInAR
+      ? 'Play a low tone to hear where bass builds up — or tap View in AR to walk through standing waves inside this room.'
+      : 'Fixed impulse captures can’t be walked inside in AR — record your own room to unlock walk-in AR standing-wave scanning. You can still separate Speaker & Listener in the drawer below.';
+  }
+  if (el('analysis-room-booms-note')) {
+    el('analysis-room-booms-note').textContent = canWalkInAR
+      ? 'Pick a low note (35–450 Hz) to hear where bass builds up — lock 0 dB and move bass traps, or tap View in AR to walk this room.'
+      : 'Fixed impulse captures don’t support walk-in AR room mapping. Record your own room in Record to unlock AR standing-wave views.';
   }
   if (el('btn-delete-selected-space')) {
     el('btn-delete-selected-space').classList.toggle('hidden', !room || Boolean(room.isDemo));
