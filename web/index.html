@@ -4,25 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>ReverbRooms</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
+    <!-- Editorial Masthead -->
     <header class="topbar">
       <div class="brand">
         <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="2" y="9" width="2.5" height="6" rx="1.25" fill="currentColor" opacity="0.55" />
-          <rect x="6.5" y="5" width="2.5" height="14" rx="1.25" fill="currentColor" opacity="0.8" />
-          <rect x="11" y="2.5" width="2.5" height="19" rx="1.25" fill="currentColor" />
-          <rect x="15.5" y="6" width="2.5" height="12" rx="1.25" fill="currentColor" opacity="0.8" />
-          <rect x="20" y="9.5" width="2.5" height="5" rx="1.25" fill="currentColor" opacity="0.55" />
+          <rect x="2" y="9" width="2.4" height="6" rx="1.2" fill="currentColor" opacity="0.55" />
+          <rect x="6.5" y="5" width="2.4" height="14" rx="1.2" fill="currentColor" opacity="0.82" />
+          <rect x="11" y="2.5" width="2.4" height="19" rx="1.2" fill="currentColor" />
+          <rect x="15.5" y="6" width="2.4" height="12" rx="1.2" fill="currentColor" opacity="0.82" />
+          <rect x="20" y="9.5" width="2.4" height="5" rx="1.2" fill="currentColor" opacity="0.55" />
         </svg>
         <h1>ReverbRooms</h1>
       </div>
       <div class="topbar-right">
-        <button id="active-room-pill" class="room-pill" title="Switch space">Spaces</button>
+        <button id="active-room-pill" class="room-pill" title="Active space">Spaces</button>
         <button id="btn-open-settings" class="icon-btn" title="Settings &amp; Help" aria-label="Settings and Help">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
         </button>
@@ -30,47 +34,73 @@
     </header>
 
     <main class="content">
-      <!-- ═══ TAB 1: SPACES ═══ -->
+      <!-- ═══ TAB 1: SPACES (ARCHITECTURAL EDITORIAL HOME) ═══ -->
       <section id="tab-spaces" class="tab-panel active">
-        <div class="page-intro">
-          <h2>Spaces</h2>
-          <p>Choose an acoustic space to audition, or measure your own room.</p>
+        <div class="hero">
+          <h2>Step inside any room’s real echo.</h2>
+          <p>Speak or play audio inside 52 historic landmarks, caves, and studios — or walk around your own room with an iPhone and Bluetooth speaker to save it forever.</p>
+          <div class="hero-actions">
+            <button id="btn-go-play" class="btn btn-primary" type="button">Play in a Space</button>
+            <button id="btn-go-capture" class="btn btn-secondary" type="button">Record a Room</button>
+          </div>
         </div>
 
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-head">
-              <h3>Open a Space</h3>
-              <span id="space-summary-badge" class="badge-flat">0.34s RT60</span>
-            </div>
-            <select id="space-select" class="select-input space-select-lg" aria-label="Choose acoustic space"></select>
-            <div id="space-summary-desc" class="muted-xs">Treated Tracking Room</div>
-            <button id="btn-go-play" class="btn btn-primary">Play in Space</button>
-            <div class="io-row">
-              <button id="btn-go-analysis" class="btn-soft">Analyze</button>
-              <button id="btn-delete-selected-space" class="btn-soft link-btn danger hidden">Delete</button>
+        <div class="section-rule">
+          <span class="label-sm">Selected Acoustic Plate</span>
+          <span id="space-summary-badge" class="badge-flat">0.34s RT60</span>
+        </div>
+
+        <article class="featured-plate">
+          <div class="plate-art">
+            <svg id="home-silhouette-svg" class="plate-svg" viewBox="0 0 360 130" aria-label="Acoustic geometry cross-section"></svg>
+            <div class="plate-overlay">
+              <div>
+                <span id="home-plate-eyebrow" class="plate-eyebrow">Acoustic Geometry</span>
+                <h3 id="home-plate-title" class="plate-title">Warm Vocal Studio</h3>
+              </div>
+              <button id="btn-go-analysis" class="btn-soft" type="button" style="background:#f6f3ee;color:#1a1917;border-color:transparent;">Inspect</button>
             </div>
           </div>
+          <div class="plate-foot">
+            <span id="space-summary-desc" class="plate-foot-desc">Treated Tracking Room · Dry 0.34s Decay</span>
+            <button id="btn-delete-selected-space" class="link-btn danger hidden" type="button">Delete</button>
+          </div>
+        </article>
 
-          <div class="card">
-            <h3>Record a New Room</h3>
-            <p class="muted-sm">A calm, 5-step walkthrough to calibrate your speaker, measure spots around the room, capture quiet room tone, and save your own playable space.</p>
-            <button id="btn-go-capture" class="btn btn-secondary">Start Recording Guide</button>
-            <label class="btn-soft file-btn">
-              Import .WAV Impulse Response
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div class="section-rule">
+            <span class="label-sm" id="catalog-count-label">Acoustic Atlas · 52 Spaces</span>
+            <label class="link-btn file-btn" style="padding:0;">
+              Import .WAV
               <input id="ir-file-input-home" type="file" accept=".wav,audio/wav,audio/*" hidden />
             </label>
           </div>
+
+          <input id="space-search-input" class="search-input" type="search" placeholder="Search spaces (e.g. Göbekli, Grand Canyon, Cathedral, Cave)..." />
+
+          <div id="catalog-filters" class="filter-strip" role="tablist" aria-label="Space categories">
+            <button class="filter-pill active" data-cat="all" type="button">All</button>
+            <button class="filter-pill" data-cat="mine" type="button">My Spaces</button>
+            <button class="filter-pill" data-cat="ancient" type="button">Ancient &amp; Open-Air</button>
+            <button class="filter-pill" data-cat="hall" type="button">Halls &amp; Domes</button>
+            <button class="filter-pill" data-cat="cave" type="button">Caves &amp; Stone</button>
+            <button class="filter-pill" data-cat="studio" type="button">Studios &amp; Rooms</button>
+          </div>
+
+          <!-- Hidden native select kept synced for accessibility & scripts -->
+          <select id="space-select" class="hidden" aria-label="Choose acoustic space"></select>
+
+          <div id="ruled-spaces-index" class="ruled-index"></div>
         </div>
 
         <details class="drawer">
-          <summary>All Saved &amp; Preset Spaces</summary>
+          <summary>Library Tools</summary>
           <div class="drawer-body">
             <div class="card-head">
-              <span class="label-sm">Library</span>
-              <button id="btn-reset-presets" class="link-btn">Restore Presets</button>
+              <span class="muted-xs">Reset built-in acoustic presets without deleting your own recorded rooms.</span>
+              <button id="btn-reset-presets" class="btn-soft" type="button">Restore Presets</button>
             </div>
-            <div id="rooms-list" class="rooms-list"></div>
+            <div id="rooms-list" class="rooms-list hidden"></div>
           </div>
         </details>
       </section>
@@ -80,56 +110,55 @@
         <div class="wizard-bar">
           <div class="wizard-meta">
             <strong id="wizard-step-label">Step 1 of 5 · Setup</strong>
-            <button id="btn-reset-capture" class="link-btn">Start Over</button>
+            <button id="btn-reset-capture" class="link-btn" type="button">Start Over</button>
           </div>
           <div class="wizard-track" role="tablist" aria-label="Recording steps">
-            <button class="wizard-seg active" data-cap-step="1" aria-label="Step 1 Setup"></button>
-            <button class="wizard-seg" data-cap-step="2" aria-label="Step 2 Calibrate"></button>
-            <button class="wizard-seg" data-cap-step="3" aria-label="Step 3 Capture Spots"></button>
-            <button class="wizard-seg" data-cap-step="4" aria-label="Step 4 Room Tone"></button>
-            <button class="wizard-seg" data-cap-step="5" aria-label="Step 5 Review and Save"></button>
+            <button class="wizard-seg active" data-cap-step="1" aria-label="Step 1 Setup" type="button"></button>
+            <button class="wizard-seg" data-cap-step="2" aria-label="Step 2 Calibrate" type="button"></button>
+            <button class="wizard-seg" data-cap-step="3" aria-label="Step 3 Capture Spots" type="button"></button>
+            <button class="wizard-seg" data-cap-step="4" aria-label="Step 4 Room Tone" type="button"></button>
+            <button class="wizard-seg" data-cap-step="5" aria-label="Step 5 Review and Save" type="button"></button>
           </div>
         </div>
 
-        <!-- PAGE 1: SETUP & ENVIRONMENT -->
+        <!-- PAGE 1: ROOM OR SPACE? -->
         <div id="cap-page-1" class="capture-page active">
           <div class="card">
             <div class="step-lead">
-              <span class="step-kicker">STEP 1 OF 5</span>
-              <h2>Prepare the Space</h2>
-              <p>Good measurements depend on setup. Choose your environment and follow the quick checklist before recording.</p>
+              <span class="step-kicker">Step 1 of 5</span>
+              <h2>Room or Space?</h2>
+              <p>An enclosed <b>Room</b> has walls, ceiling, and floor and benefits from calibrating your speaker up close. An open-air <b>Space</b> (like a canyon or stone circle) skips straight to recording reflections.</p>
             </div>
 
-            <div class="label-sm">Environment</div>
+            <div class="label-sm">What are you capturing?</div>
             <div class="choice-pair">
               <button id="space-indoor" class="choice-card selected" type="button">
-                <strong>Indoor Room</strong>
-                <span>Studios, bedrooms, halls, garages. Uses a speaker calibration sweep first.</span>
+                <strong>Enclosed Room</strong>
+                <span>Bedroom, studio, hall, stairwell, cathedral. Calibrates speaker first for true color.</span>
               </button>
               <button id="space-outdoor" class="choice-card" type="button">
-                <strong>Outdoor / Open</strong>
-                <span>Canyons, courtyards, valleys. Uses claps or long echo tails without calibration.</span>
+                <strong>Open-Air Space</strong>
+                <span>Canyon, courtyard, valley, Stonehenge, Göbekli Tepe. Clap or long echo capture.</span>
               </button>
             </div>
 
-            <div class="label-sm">What are you moving between spots?</div>
+            <div class="label-sm">How do you want to move around?</div>
             <div class="choice-pair">
-              <button id="rig-pc" class="choice-card selected" type="button">
-                <strong>Moving Speaker</strong>
-                <span>Keep the phone/mic in one place and move the Bluetooth speaker to each spot.</span>
+              <button id="rig-iphone" class="choice-card selected" type="button">
+                <strong>Move iPhone (Recommended)</strong>
+                <span>Leave the speaker in one spot and simply walk to each position with your phone.</span>
               </button>
-              <button id="rig-iphone" class="choice-card" type="button">
-                <strong>Moving Phone</strong>
-                <span>Leave the speaker in one corner and walk to each spot with your phone.</span>
+              <button id="rig-pc" class="choice-card" type="button">
+                <strong>Move Speaker</strong>
+                <span>Keep the phone mic stationary and reposition the Bluetooth speaker each time.</span>
               </button>
             </div>
 
-            <div class="label-sm">Before you begin</div>
+            <div class="label-sm">Quick checklist</div>
             <ul class="checklist">
-              <li><span class="check-num">1</span><div><b>Quiet the space</b>Close windows and pause fans, AC, or refrigerators. Background hum masks the quiet end of the reverb tail.</div></li>
-              <li><span class="check-num">2</span><div><b>Disconnect headphones</b>Sound must play out of your speaker into the room. Use Bluetooth A2DP (not phone-call mode).</div></li>
-              <li><span class="check-num">3</span><div><b>Keep the bottom mic clear</b>On iPhone, the main measurement mic is on the bottom edge next to the charging port. Hold the phone by its sides.</div></li>
-              <li><span class="check-num">4</span><div><b>Set comfortable loud volume</b>Turn your speaker up to ~75–85% so the sweep clearly rises above room noise without distorting.</div></li>
+              <li><span class="check-num">1</span><div><b>Quiet the environment</b>Close windows and pause fans or AC so the quiet tail of the space isn’t buried in hum.</div></li>
+              <li><span class="check-num">2</span><div><b>Keep headphones off</b>Sound must play into the room via your Bluetooth speaker (A2DP music mode, not phone-call mode).</div></li>
+              <li><span class="check-num">3</span><div><b>Bottom edge = mic</b>On iPhone, the main mic sits on the bottom edge beside the charging port. Hold the phone by its sides.</div></li>
             </ul>
           </div>
 
@@ -139,40 +168,39 @@
           </div>
         </div>
 
-        <!-- PAGE 2: CALIBRATE SPEAKER -->
+        <!-- PAGE 2: CALIBRATE SPEAKER (15 CM) -->
         <div id="cap-page-2" class="capture-page">
           <div class="card">
             <div class="card-head">
               <div class="step-lead">
-                <span class="step-kicker">STEP 2 OF 5</span>
+                <span class="step-kicker">Step 2 of 5</span>
                 <h2>Calibrate Your Speaker</h2>
               </div>
               <span id="cal-badge" class="badge-ok hidden">Calibrated</span>
             </div>
 
-            <p id="cal-page-intro" class="muted-sm">Small Bluetooth speakers color the sound. Measuring it up close lets ReverbRooms subtract your speaker and mic tone so you capture only the room.</p>
+            <p id="cal-page-intro" class="muted-sm">Small Bluetooth speakers boost or cut certain frequencies. Measuring it up close lets ReverbRooms subtract your speaker’s tone so you record the true room — not the speaker.</p>
 
             <div id="capture-guide-box" class="instruction-box">
-              Hold your phone's <b>bottom microphone edge 15 cm (6 inches)</b> directly in front of your Bluetooth speaker. Stay completely still for about 4 seconds while the sweep plays.
+              Hold your iPhone’s <b>bottom microphone edge 15 cm (6 inches)</b> directly facing the speaker grille. Stay still for ~4 seconds while the sweep plays.
             </div>
 
-            <svg class="help-diagram" viewBox="0 0 360 112" aria-label="15 cm calibration diagram">
-              <rect x="28" y="22" width="52" height="66" rx="7" fill="#18181b" stroke="#e07a3f" stroke-width="2"/>
-              <circle cx="54" cy="64" r="13" fill="none" stroke="#e07a3f" stroke-width="1.8"/>
-              <circle cx="54" cy="37" r="5.5" fill="#e07a3f"/>
-              <text x="54" y="103" fill="#b4b4bd" font-size="11" text-anchor="middle">Speaker</text>
-              <path d="M90 55 L176 55" stroke="#5bb98c" stroke-width="1.8" stroke-dasharray="4 4"/>
-              <text x="133" y="45" fill="#5bb98c" font-size="11.5" font-weight="600" text-anchor="middle">15 cm (6 in)</text>
-              <rect x="188" y="34" width="128" height="42" rx="7" fill="#18181b" stroke="#ececef" stroke-width="1.8"/>
-              <circle cx="196" cy="55" r="4.5" fill="#5bb98c"/>
-              <text x="256" y="59" fill="#ececef" font-size="11.5" text-anchor="middle">Phone (Bottom Mic)</text>
-              <text x="200" y="103" fill="#5bb98c" font-size="10.5" text-anchor="middle">Mic edge faces speaker</text>
+            <svg class="help-diagram" viewBox="0 0 360 116" aria-label="15 cm calibration diagram">
+              <rect x="28" y="22" width="52" height="68" rx="6" fill="#ffffff" stroke="#1a1917" stroke-width="1.8"/>
+              <circle cx="54" cy="65" r="13" fill="none" stroke="#9c4221" stroke-width="1.8"/>
+              <circle cx="54" cy="38" r="5" fill="#9c4221"/>
+              <text x="54" y="106" fill="#6e675c" font-size="11" font-family="monospace" text-anchor="middle">SPEAKER</text>
+              <path d="M90 56 L176 56" stroke="#2c664f" stroke-width="1.8" stroke-dasharray="4 4"/>
+              <text x="133" y="45" fill="#2c664f" font-size="11.5" font-weight="600" font-family="monospace" text-anchor="middle">15 cm (6 in)</text>
+              <rect x="188" y="34" width="132" height="44" rx="6" fill="#ffffff" stroke="#1a1917" stroke-width="1.8"/>
+              <circle cx="196" cy="56" r="4.5" fill="#2c664f"/>
+              <text x="258" y="60" fill="#1a1917" font-size="11" font-family="sans-serif" text-anchor="middle">iPhone (Bottom Mic)</text>
+              <text x="200" y="106" fill="#2c664f" font-size="10.5" font-family="monospace" text-anchor="middle">MIC FACES SPEAKER</text>
             </svg>
 
             <ul class="checklist">
-              <li><span class="check-num">1</span><div><b>Point straight on</b>Aim the speaker grille directly at the phone's bottom edge.</div></li>
-              <li><span class="check-num">2</span><div><b>Keep it steady &amp; quiet</b>Don't shift your grip or talk until the sweep finishes.</div></li>
-              <li><span class="check-num">3</span><div><b>Keep this volume</b>After calibrating, don't change the speaker volume during Step 3.</div></li>
+              <li><span class="check-num">1</span><div><b>Set volume to ~75–85%</b>Loud enough to stand cleanly above room noise without distorting.</div></li>
+              <li><span class="check-num">2</span><div><b>Keep this exact volume</b>Do not change the speaker volume during Step 3.</div></li>
             </ul>
 
             <button id="btn-calibrate" class="btn btn-primary" type="button">Run Calibration Sweep</button>
@@ -184,19 +212,19 @@
           </div>
         </div>
 
-        <!-- PAGE 3: CAPTURE ROOM SPOTS -->
+        <!-- PAGE 3: WALK & RECORD SPOTS -->
         <div id="cap-page-3" class="capture-page">
           <div class="card">
             <div class="card-head">
               <div class="step-lead">
-                <span class="step-kicker">STEP 3 OF 5</span>
-                <h2>Capture Room Spots</h2>
+                <span class="step-kicker">Step 3 of 5</span>
+                <h2>Walk &amp; Record Spots</h2>
               </div>
               <span id="orb-status" class="badge-flat">Ready</span>
             </div>
 
             <div id="spot-instruction-text" class="instruction-box">
-              Stand in the center of the room holding your phone upright (bottom mic clear).
+              Set the speaker down once, walk to "Center" holding your phone upright (bottom mic clear), and tap Record.
             </div>
 
             <div class="grid-2">
@@ -204,11 +232,15 @@
                 <div class="label-sm" style="margin-bottom:6px;">Placement Guide</div>
                 <canvas id="placement-canvas" class="viz-canvas placement-canvas"></canvas>
               </div>
-              <div style="display:flex;flex-direction:column;gap:10px;">
-                <div class="label-sm">1. Pick a Spot (record at least 1, ideally 3+)</div>
-                <div id="spot-chips" class="chip-row"></div>
-                <div class="label-sm">2. Walk-Time Countdown</div>
-                <div id="delay-chips" class="chip-row"></div>
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                <div>
+                  <div class="label-sm" style="margin-bottom:6px;">1. Pick a Spot (aim for 2–4)</div>
+                  <div id="spot-chips" class="chip-row"></div>
+                </div>
+                <div>
+                  <div class="label-sm" style="margin-bottom:6px;">2. Walk-Time Countdown</div>
+                  <div id="delay-chips" class="chip-row"></div>
+                </div>
                 <button id="btn-capture-spot" class="btn btn-primary" type="button">Record "Center"</button>
                 <div id="captured-summary" class="muted-xs">No spots recorded in this session yet.</div>
               </div>
@@ -224,35 +256,34 @@
           </div>
 
           <div class="wizard-footer">
-            <button id="btn-cap-back-3" class="btn-ghost" type="button">← Calibrate</button>
+            <button id="btn-cap-back-3" class="btn-ghost" type="button">← Back</button>
             <button id="btn-cap-next-3" class="btn btn-secondary btn-next" type="button" disabled>Next: Room Tone →</button>
           </div>
         </div>
 
-        <!-- PAGE 4: AMBIENT ROOM TONE -->
+        <!-- PAGE 4: ROOM TONE (OPTIONAL) -->
         <div id="cap-page-4" class="capture-page">
           <div class="card">
             <div class="card-head">
               <div class="step-lead">
-                <span class="step-kicker">STEP 4 OF 5 · OPTIONAL</span>
+                <span class="step-kicker">Step 4 of 5 · Optional</span>
                 <h2>Capture Room Tone</h2>
               </div>
               <span id="room-tone-badge" class="badge-ok hidden">Tone Ready</span>
             </div>
 
-            <p class="muted-sm">Every real room has a subtle, quiet presence even when nobody speaks — air, distant traffic, or timber creak. Recording 5 seconds of silence lets Play layer that subtle realism underneath your voice.</p>
+            <p class="muted-sm">Every real place has a quiet air bed even when nobody speaks. Recording 5 seconds of silence lets you blend that subtle presence back in when revisiting the space later.</p>
 
             <div class="instruction-box">
-              Set the phone down (or hold it very still), step back, and stay completely silent for <b>5 seconds</b>. Do not play anything through the speaker.
+              Hold still (or set your phone down), keep the speaker quiet, and stay completely silent for <b>5 seconds</b>.
             </div>
 
             <button id="btn-room-tone" class="btn btn-primary" type="button">Record 5s Room Tone</button>
-            <p class="muted-xs">You can skip this step if you prefer a purely clean impulse response.</p>
           </div>
 
           <div class="wizard-footer">
             <button id="btn-cap-back-4" class="btn-ghost" type="button">← Record Spots</button>
-            <button id="btn-cap-next-4" class="btn btn-secondary btn-next" type="button">Next: Review &amp; Save →</button>
+            <button id="btn-cap-next-4" class="btn btn-secondary btn-next" type="button">Skip to Review &amp; Save →</button>
           </div>
         </div>
 
@@ -260,12 +291,12 @@
         <div id="cap-page-5" class="capture-page">
           <div id="save-capture-bar" class="card">
             <div class="step-lead">
-              <span class="step-kicker">STEP 5 OF 5</span>
+              <span class="step-kicker">Step 5 of 5</span>
               <h2>Name &amp; Save Space</h2>
-              <p>Review your measured spots below. Saving opens the space directly in Play so you can speak or drop in an audio file right away.</p>
+              <p>Give this space a name you’ll remember. Saving opens it directly in Play so you can stand inside it right away.</p>
             </div>
             <div class="inline-input-row">
-              <input id="save-capture-name" class="text-input" type="text" placeholder="Space name (e.g. Living Room)" />
+              <input id="save-capture-name" class="text-input" type="text" placeholder="e.g. Grandma’s Porch, Studio Hall..." />
               <button id="btn-save-capture-room" class="btn btn-primary btn-inline" type="button" disabled>Save &amp; Play</button>
             </div>
           </div>
@@ -293,45 +324,63 @@
         </div>
       </section>
 
-      <!-- ═══ TAB 3: PLAY ═══ -->
+      <!-- ═══ TAB 3: PLAY LIVE (STANDING INSIDE THE SPACE) ═══ -->
       <section id="tab-live" class="tab-panel">
-        <div class="card">
-          <div class="card-head">
-            <h2>Active Space</h2>
-            <span id="live-room-rt" class="badge-flat">0.34s</span>
+        <div class="featured-plate">
+          <div class="plate-art">
+            <svg id="live-silhouette-svg" class="plate-svg compact" viewBox="0 0 360 112" aria-label="Space acoustic cross-section"></svg>
+            <div class="plate-overlay">
+              <div>
+                <span id="live-plate-eyebrow" class="plate-eyebrow">Standing Inside</span>
+                <h2 id="live-plate-title" class="plate-title">Warm Vocal Studio</h2>
+              </div>
+              <span id="live-room-rt" class="hud-chip">0.34s RT60</span>
+            </div>
           </div>
-          <select id="live-space-select" class="select-input" aria-label="Active space"></select>
-          <div class="kpi-grid three">
-            <div class="kpi"><span class="muted-xs">RT60</span><strong id="live-room-rt-stat">0.34s</strong></div>
-            <div class="kpi"><span class="muted-xs">Size</span><strong id="live-room-size">3.6x3.0x2.5m</strong></div>
-            <div class="kpi"><span class="muted-xs">Character</span><strong id="live-room-char">Dry</strong></div>
+          <div class="plate-foot" style="flex-direction:column;align-items:stretch;gap:10px;">
+            <select id="live-space-select" class="select-input" aria-label="Active space"></select>
+            <div class="kpi-grid three">
+              <div class="kpi"><span class="muted-xs">RT60</span><strong id="live-room-rt-stat">0.34s</strong></div>
+              <div class="kpi"><span class="muted-xs">Dimensions</span><strong id="live-room-size">3.6x3.0x2.5m</strong></div>
+              <div class="kpi"><span class="muted-xs">Character</span><strong id="live-room-char">Dry</strong></div>
+            </div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-head">
-            <h2>Play in This Space</h2>
+            <div>
+              <h2>Stand Inside &amp; Listen</h2>
+              <span class="muted-xs" id="standing-mode-desc">Sound and ears are in the exact same spot, as if you’re really standing there.</span>
+            </div>
             <div class="chip-row">
-              <button id="mode-headphones" class="chip selected">Headphones</button>
-              <button id="mode-speakers" class="chip">Speakers</button>
+              <button id="stand-same" class="chip selected" type="button">Standing There</button>
+              <button id="stand-separate" class="chip" type="button">Move Mic &amp; Speaker</button>
             </div>
           </div>
+
           <div class="play-hero-row">
-            <button id="btn-live-mic" class="btn-live-circle" title="Start or stop live mic stream">Live</button>
+            <button id="btn-live-mic" class="btn-live-circle" type="button" title="Start or stop live mic stream">Speak<br/>Live</button>
             <div class="play-meter-wrap">
               <div class="mic-meter-track"><div id="live-mic-meter-fill" class="mic-meter-fill"></div></div>
-              <span id="live-mic-status" class="muted-xs">Tap Live to stream your mic through the space</span>
+              <span id="live-mic-status" class="muted-xs">Tap Speak Live to hear yourself inside this space</span>
             </div>
             <div class="bypass-group">
-              <button id="btn-room-on" class="chip selected">Wet</button>
-              <button id="btn-room-off" class="chip">Dry</button>
+              <button id="btn-room-on" class="chip selected" type="button">Wet</button>
+              <button id="btn-room-off" class="chip" type="button">Dry</button>
             </div>
           </div>
-          <div id="mic-mode-hint" class="muted-xs">Headphones mode sends clean audio with zero echo chopping.</div>
+
+          <div class="chip-row">
+            <button id="mode-headphones" class="chip selected" type="button">Headphones</button>
+            <button id="mode-speakers" class="chip" type="button">Speakers</button>
+            <span id="mic-mode-hint" class="muted-xs" style="align-self:center;">Clean audio, zero echo chopping.</span>
+          </div>
+
           <div class="audition-row">
-            <button class="btn-soft" data-preset="Voice">Voice</button>
-            <button class="btn-soft" data-preset="Chord">Chord</button>
-            <button class="btn-soft" data-preset="Snare">Snare</button>
+            <button class="btn-soft" data-preset="Voice" type="button">Voice</button>
+            <button class="btn-soft" data-preset="Chord" type="button">Chord</button>
+            <button class="btn-soft" data-preset="Snare" type="button">Snare</button>
             <label class="btn-soft file-btn">
               Audio File
               <input id="audio-file-input" type="file" accept="audio/*" hidden />
@@ -339,45 +388,12 @@
           </div>
           <div id="file-player-bar" class="file-bar hidden">
             <span id="file-name" class="muted-xs"></span>
-            <button id="btn-stop-audio" class="link-btn danger">Stop</button>
+            <button id="btn-stop-audio" class="link-btn danger" type="button">Stop</button>
           </div>
         </div>
 
+        <!-- Mix & Decay + Resonances & Standing Waves -->
         <div class="grid-2">
-          <div class="card">
-            <div class="card-head">
-              <h2>Room View</h2>
-              <div class="chip-row">
-                <button id="view-wave" class="chip selected">Waves</button>
-                <button id="view-spectro" class="chip">Spectrum</button>
-                <button id="spec-live" class="chip selected hidden">Live</button>
-                <button id="spec-ir" class="chip hidden">IR</button>
-              </div>
-            </div>
-            <div class="holo-stage">
-              <canvas id="holo-canvas" class="holo-canvas"></canvas>
-              <div class="holo-hud-top">
-                <span id="holo-telemetry" class="hud-chip">32x32</span>
-                <div class="hud-actions">
-                  <button id="btn-pause-3d" class="hud-btn">Pause</button>
-                  <button id="layer-orbit" class="hud-btn selected">Orbit</button>
-                  <button id="btn-holo-reset" class="hud-btn">Reset</button>
-                </div>
-              </div>
-              <div id="holo-axis-caption" class="holo-hud-bottom">Drag to orbit</div>
-            </div>
-            <div class="chip-row">
-              <button id="ov-standing" class="chip">Standing Waves</button>
-              <button id="ov-resonance" class="chip">Resonances</button>
-            </div>
-            <div id="standing-quick-bar" class="mode-bar hidden">
-              <span class="label-sm">Modes</span>
-              <div id="standing-quick-modes" class="chip-row"></div>
-              <button id="btn-quick-tone" class="btn-soft">Play Tone</button>
-              <div id="quick-tone-hint" class="muted-xs" style="width:100%;">Play a frequency to see standing waves move in 3D.</div>
-            </div>
-          </div>
-
           <div class="card">
             <h2>Mix &amp; Decay</h2>
             <div class="slider-row">
@@ -396,65 +412,110 @@
               <span id="val-damp" class="mono">18%</span>
             </div>
             <hr class="divider" />
-            <details id="live-pro-drawer" class="drawer" style="border:0;background:transparent;">
-              <summary style="padding:4px 0;">Position, Stereo &amp; Record Take</summary>
-              <div class="drawer-body" style="padding:10px 0 0;border-top:1px solid var(--border);">
-                <div class="card-head">
-                  <span class="label-sm">Staging</span>
-                  <span id="live-state-pill" class="muted-xs">Idle</span>
-                </div>
-                <div class="dims-bar">
-                  <button id="seat-a" class="chip selected">Seat A</button>
-                  <button id="seat-b" class="chip">Seat B</button>
-                  <button id="btn-swap-seats" class="btn-ghost">Swap</button>
-                </div>
-                <canvas id="floorplan-canvas" class="floorplan-canvas"></canvas>
-                <div class="slider-row">
-                  <span>Height</span>
-                  <input id="sl-height" type="range" min="0.1" max="0.9" step="0.01" value="0.35" />
-                  <span id="val-height" class="mono">35%</span>
-                </div>
-                <canvas id="live-output-canvas" class="viz-canvas short"></canvas>
-                <div class="slider-row">
-                  <span>Width</span>
-                  <input id="sl-width" type="range" min="0" max="1" step="0.01" value="0.82" />
-                  <span id="val-width" class="mono">82%</span>
-                </div>
-                <div class="slider-row">
-                  <span>Tone</span>
-                  <input id="sl-roomtone" type="range" min="0" max="1" step="0.01" value="0.35" />
-                  <span id="val-roomtone" class="mono">35%</span>
-                </div>
-                <button id="btn-record-take" class="btn btn-take">Record Live Take</button>
-                <div id="take-export-bar" class="save-bar hidden">
-                  <div id="take-status-label" class="muted-xs">Recorded take ready</div>
-                  <div class="io-row">
-                    <button id="btn-dl-mixed" class="btn-soft">Mixed .WAV</button>
-                    <button id="btn-dl-wet" class="btn-soft">Wet .WAV</button>
-                  </div>
+            <div class="card-head">
+              <h3>Find Room Booms</h3>
+              <div class="chip-row">
+                <button id="ov-standing" class="chip" type="button">Standing Waves</button>
+                <button id="ov-resonance" class="chip" type="button">Resonances</button>
+              </div>
+            </div>
+            <p class="muted-xs">Play a low tone to hear which bass notes build up and boom inside this space, and watch the wave move in real time.</p>
+            <div id="standing-quick-bar" class="mode-bar hidden">
+              <span class="label-sm">Boom Frequencies</span>
+              <div id="standing-quick-modes" class="chip-row"></div>
+              <button id="btn-quick-tone" class="btn-soft" type="button">Play Tone</button>
+              <div id="quick-tone-hint" class="muted-xs" style="width:100%;">Tap any frequency above, then Play Tone to hear how the room rings.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Acoustic Field</h2>
+              <div class="chip-row">
+                <button id="view-wave" class="chip selected" type="button">Waves</button>
+                <button id="view-spectro" class="chip" type="button">Spectrum</button>
+                <button id="spec-live" class="chip selected hidden" type="button">Live</button>
+                <button id="spec-ir" class="chip hidden" type="button">IR</button>
+              </div>
+            </div>
+            <div class="holo-stage">
+              <canvas id="holo-canvas" class="holo-canvas"></canvas>
+              <div class="holo-hud-top">
+                <span id="holo-telemetry" class="hud-chip">32x32</span>
+                <div class="hud-actions">
+                  <button id="btn-pause-3d" class="hud-btn" type="button">Pause</button>
+                  <button id="layer-orbit" class="hud-btn selected" type="button">Orbit</button>
+                  <button id="btn-holo-reset" class="hud-btn" type="button">Reset</button>
                 </div>
               </div>
-            </details>
+              <div id="holo-axis-caption" class="holo-hud-bottom">Drag to orbit</div>
+            </div>
           </div>
         </div>
+
+        <details id="live-pro-drawer" class="drawer">
+          <summary>Move Position, Stereo Width &amp; Record Take</summary>
+          <div class="drawer-body">
+            <div class="card-head">
+              <span class="muted-xs" id="floorplan-hint">Drag to move your position inside the space.</span>
+              <span id="live-state-pill" class="badge-flat">Idle</span>
+            </div>
+            <div class="dims-bar">
+              <button id="seat-a" class="chip selected" type="button">Seat A</button>
+              <button id="seat-b" class="chip" type="button">Seat B</button>
+              <button id="btn-swap-seats" class="btn-ghost" type="button">Swap</button>
+            </div>
+            <canvas id="floorplan-canvas" class="floorplan-canvas"></canvas>
+            <div class="slider-row">
+              <span>Height</span>
+              <input id="sl-height" type="range" min="0.1" max="0.9" step="0.01" value="0.35" />
+              <span id="val-height" class="mono">35%</span>
+            </div>
+            <canvas id="live-output-canvas" class="viz-canvas short"></canvas>
+            <div class="slider-row">
+              <span>Width</span>
+              <input id="sl-width" type="range" min="0" max="1" step="0.01" value="0.82" />
+              <span id="val-width" class="mono">82%</span>
+            </div>
+            <div class="slider-row">
+              <span>Room Tone</span>
+              <input id="sl-roomtone" type="range" min="0" max="1" step="0.01" value="0.35" />
+              <span id="val-roomtone" class="mono">35%</span>
+            </div>
+            <button id="btn-record-take" class="btn btn-take" type="button">Record Live Take</button>
+            <div id="take-export-bar" class="save-bar hidden">
+              <div id="take-status-label" class="muted-xs">Recorded take ready</div>
+              <div class="io-row">
+                <button id="btn-dl-mixed" class="btn-soft" type="button">Mixed .WAV</button>
+                <button id="btn-dl-wet" class="btn-soft" type="button">Wet .WAV</button>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
 
       <!-- ═══ TAB 4: ANALYZE ═══ -->
       <section id="tab-analysis" class="tab-panel">
-        <div class="page-intro">
-          <h2>Analyze</h2>
-          <p>Inspect decay time, reflections, frequency balance, and room resonances.</p>
-        </div>
-
-        <div class="card">
-          <select id="analysis-space-select" class="select-input" aria-label="Space to analyze"></select>
-          <div class="kpi-grid six">
-            <div class="kpi"><span class="muted-xs">RT60</span><strong id="kpi-rt60">—</strong></div>
-            <div class="kpi"><span class="muted-xs">EDT</span><strong id="kpi-edt">—</strong></div>
-            <div class="kpi"><span class="muted-xs">C50</span><strong id="kpi-c50">—</strong></div>
-            <div class="kpi"><span class="muted-xs">Warmth</span><strong id="kpi-br">—</strong></div>
-            <div class="kpi"><span class="muted-xs">Spread</span><strong id="kpi-env">—</strong></div>
-            <div class="kpi"><span class="muted-xs">Type</span><strong id="kpi-tag">—</strong></div>
+        <div class="featured-plate">
+          <div class="plate-art">
+            <svg id="analysis-silhouette-svg" class="plate-svg compact" viewBox="0 0 360 112" aria-label="Space geometry cross-section"></svg>
+            <div class="plate-overlay">
+              <div>
+                <span id="analysis-plate-eyebrow" class="plate-eyebrow">Acoustic Monograph</span>
+                <h2 id="analysis-plate-title" class="plate-title">Warm Vocal Studio</h2>
+              </div>
+            </div>
+          </div>
+          <div class="plate-foot" style="flex-direction:column;align-items:stretch;gap:12px;">
+            <select id="analysis-space-select" class="select-input" aria-label="Space to analyze"></select>
+            <div class="kpi-grid six">
+              <div class="kpi"><span class="muted-xs">RT60</span><strong id="kpi-rt60">—</strong></div>
+              <div class="kpi"><span class="muted-xs">EDT</span><strong id="kpi-edt">—</strong></div>
+              <div class="kpi"><span class="muted-xs">C50</span><strong id="kpi-c50">—</strong></div>
+              <div class="kpi"><span class="muted-xs">Warmth</span><strong id="kpi-br">—</strong></div>
+              <div class="kpi"><span class="muted-xs">Spread</span><strong id="kpi-env">—</strong></div>
+              <div class="kpi"><span class="muted-xs">Type</span><strong id="kpi-tag">—</strong></div>
+            </div>
           </div>
         </div>
 
@@ -464,51 +525,51 @@
             <canvas id="waterfall-canvas" class="viz-canvas tall"></canvas>
           </div>
           <div class="card">
-            <h3>Echo Radar (ETC)</h3>
+            <h3>Reflection Profile (ETC)</h3>
             <canvas id="etc-canvas" class="viz-canvas tall"></canvas>
           </div>
         </div>
 
         <div class="card">
-          <h3>Frequency Response &amp; Band RT60</h3>
+          <h3>Frequency Balance &amp; Band Decay</h3>
           <canvas id="freq-canvas" class="viz-canvas short"></canvas>
           <div id="band-bars" class="band-bars"></div>
         </div>
 
-        <details class="drawer">
-          <summary>Resonance Treatment Tuner (35–450 Hz)</summary>
-          <div class="drawer-body">
-            <div class="card-head">
-              <span class="muted-xs">Play a low test tone, lock 0 dB, and move furniture or bass traps to measure absorption.</span>
-              <span id="res-delta-readout" class="badge-flat">Ready</span>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Find Room Booms (Standing Waves)</h3>
+              <p class="muted-xs">Pick a low note (35–450 Hz) and play it aloud to hear where bass builds up — or lock 0 dB and move furniture/bass traps to see real absorption.</p>
             </div>
-            <div id="res-mode-chips" class="chip-row"></div>
-            <div class="slider-row">
-              <span>Target</span>
-              <input id="sl-res-freq" type="range" min="35" max="450" step="1" value="110" />
-              <span id="val-res-freq" class="mono">110Hz</span>
-            </div>
-            <div class="chip-row">
-              <button id="res-sine" class="chip selected">Pure Sine</button>
-              <button id="res-warble" class="chip">Warble ±4%</button>
-              <button id="btn-res-tone" class="btn-soft">Play Tone + Mic</button>
-              <button id="btn-lock-baseline" class="btn-soft">Lock 0 dB</button>
-              <button id="btn-save-before" class="btn-soft">Save Before</button>
-            </div>
-            <div id="before-after-readout" class="muted-xs hidden"></div>
-            <div class="tuner-grid">
-              <canvas id="standing-wave-canvas" class="viz-canvas"></canvas>
-              <canvas id="absorption-canvas" class="viz-canvas"></canvas>
-            </div>
+            <span id="res-delta-readout" class="badge-flat">Ready</span>
           </div>
-        </details>
+          <div id="res-mode-chips" class="chip-row"></div>
+          <div class="slider-row">
+            <span>Target</span>
+            <input id="sl-res-freq" type="range" min="35" max="450" step="1" value="110" />
+            <span id="val-res-freq" class="mono">110Hz</span>
+          </div>
+          <div class="chip-row">
+            <button id="res-sine" class="chip selected" type="button">Pure Sine</button>
+            <button id="res-warble" class="chip" type="button">Warble ±4%</button>
+            <button id="btn-res-tone" class="btn-soft" type="button">Play Tone + Mic</button>
+            <button id="btn-lock-baseline" class="btn-soft" type="button">Lock 0 dB</button>
+            <button id="btn-save-before" class="btn-soft" type="button">Save Before</button>
+          </div>
+          <div id="before-after-readout" class="muted-xs hidden"></div>
+          <div class="tuner-grid">
+            <canvas id="standing-wave-canvas" class="viz-canvas"></canvas>
+            <canvas id="absorption-canvas" class="viz-canvas"></canvas>
+          </div>
+        </div>
       </section>
 
       <!-- ═══ SETTINGS & HELP ═══ -->
       <section id="tab-settings" class="tab-panel">
         <div class="card">
           <div class="card-head">
-            <button id="btn-settings-back" class="btn-ghost">← Back</button>
+            <button id="btn-settings-back" class="btn-ghost" type="button">← Back</button>
             <h2>Settings &amp; Help</h2>
             <span></span>
           </div>
@@ -518,7 +579,7 @@
           <h3>Export &amp; Import</h3>
           <p class="muted-sm">Export the active space as a stereo .WAV impulse response for any DAW, or download recorded live takes.</p>
           <div class="io-row">
-            <button id="btn-export-wav" class="btn btn-primary">Export .WAV IR</button>
+            <button id="btn-export-wav" class="btn btn-primary" type="button">Export .WAV IR</button>
             <label class="btn btn-secondary file-btn">
               Import .WAV IR
               <input id="ir-file-input" type="file" accept=".wav,audio/wav,audio/*" hidden />
@@ -526,8 +587,8 @@
           </div>
           <div id="analysis-take-status" class="muted-xs">No live take recorded yet.</div>
           <div class="io-row">
-            <button id="btn-analysis-dl-mixed" class="btn-soft" disabled>Download Mixed (.wav)</button>
-            <button id="btn-analysis-dl-wet" class="btn-soft" disabled>Download Wet (.wav)</button>
+            <button id="btn-analysis-dl-mixed" class="btn-soft" type="button" disabled>Download Mixed (.wav)</button>
+            <button id="btn-analysis-dl-wet" class="btn-soft" type="button" disabled>Download Wet (.wav)</button>
           </div>
         </div>
 
@@ -540,7 +601,7 @@
                 <option value="">Default Microphone</option>
               </select>
             </div>
-            <button id="refresh-mics-btn" class="btn-soft">Refresh</button>
+            <button id="refresh-mics-btn" class="btn-soft" type="button">Refresh</button>
           </div>
           <label class="card-head" style="cursor:pointer;">
             <div>
@@ -551,9 +612,9 @@
           </label>
           <div class="label-sm">Recording Signal</div>
           <div class="chip-row">
-            <button id="sig-sweep" class="chip selected">Log Sweep (Best)</button>
-            <button id="sig-ping" class="chip">Echo Ping</button>
-            <button id="sig-transient" class="chip">Clap / Slate (Outdoor)</button>
+            <button id="sig-sweep" class="chip selected" type="button">Log Sweep (Best)</button>
+            <button id="sig-ping" class="chip" type="button">Echo Ping</button>
+            <button id="sig-transient" class="chip" type="button">Clap / Slate (Outdoor)</button>
           </div>
           <div class="label-sm">Room Dimensions (Visual Scaling &amp; Mode Hints)</div>
           <div class="dims-bar">
@@ -565,31 +626,32 @@
         </div>
 
         <div class="card">
-          <h3>Recording Tips</h3>
+          <h3>Recording Guide</h3>
           <div class="help-block">
-            <p class="muted-sm"><b>Bottom-edge mic:</b> During recording, the measurement mic is on the bottom edge of your iPhone (next to the charging port). Hold the sides and keep fingers clear of the bottom.</p>
-            <p class="muted-sm"><b>Calibration vs. Spots:</b> Calibrate up close at 15 cm aimed directly at the speaker. For room spots, angle the speaker ~40° toward a nearby wall so the room fills evenly with reflections.</p>
-            <p class="muted-sm"><b>Live playback:</b> Use wired or over-ear headphones when streaming live mic input so playback never feeds back into the microphone.</p>
+            <p class="muted-sm"><b>Room vs. Space:</b> Choose <b>Enclosed Room</b> for walls, ceilings, and halls (calibrates your speaker first). Choose <b>Open-Air Space</b> for canyons, courtyards, and stone circles.</p>
+            <p class="muted-sm"><b>Move iPhone (recommended):</b> Place your Bluetooth speaker once and walk to each spot holding the iPhone by its sides with the bottom microphone edge clear.</p>
+            <p class="muted-sm"><b>Standing There:</b> By default, Play puts your voice and ears in the same spot so you feel inside the space. Switch to <b>Move Mic &amp; Speaker</b> to explore them separately.</p>
           </div>
         </div>
       </section>
     </main>
 
+    <!-- Editorial 4-Tab Navigation -->
     <nav class="tabbar" aria-label="Primary navigation">
-      <button class="tab-btn active" data-tab="spaces">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg>
+      <button class="tab-btn active" data-tab="spaces" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
         Spaces
       </button>
-      <button class="tab-btn" data-tab="capture">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      <button class="tab-btn" data-tab="capture" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
         Record
       </button>
-      <button class="tab-btn" data-tab="live">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+      <button class="tab-btn" data-tab="live" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
         Play
       </button>
-      <button class="tab-btn" data-tab="analysis">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+      <button class="tab-btn" data-tab="analysis" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
         Analyze
       </button>
     </nav>

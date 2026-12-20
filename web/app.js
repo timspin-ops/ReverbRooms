@@ -27,7 +27,10 @@ const state = {
   captureMode: 'sweep', // 'sweep' | 'ping'
   compareMode: 'overlay', // 'overlay' | 'delta'
   autoGain: true,
-  rigMode: window.webkit?.messageHandlers?.shareWav ? 'iphone' : 'pc', // 'pc' | 'iphone'
+  rigMode: 'iphone', // Default: Move iPhone (Speaker stays put)
+  standingMode: 'same', // 'same' = Standing There (voice & ears same spot) | 'separate'
+  catalogFilter: 'all',
+  catalogSearch: '',
   anchorPos: { x: 0.20, y: 0.26 },
   guideMode: 'Center', // 'STD' | spot name
   sessionPositions: [],
@@ -1268,6 +1271,147 @@ function populateSpaceSelect(selectEl, selectedId) {
   }
 }
 
+function getSpaceGeometry(room) {
+  return room?.geometry || room?._preset?.geometry || (room?.spaceType === 'outdoor' ? 'canyon' : 'room');
+}
+
+function classifySpaceCategory(room) {
+  if (!room?.isDemo) return 'mine';
+  const g = getSpaceGeometry(room);
+  const name = (room.name || '').toLowerCase();
+  if (g === 'cave' || name.includes('hypogeum') || name.includes('newgrange') || name.includes('derinkuyu') || name.includes('lascaux') || name.includes('salt')) return 'cave';
+  if (g === 'canyon' || g === 'circle' || g === 'monolith' || room.spaceType === 'outdoor') return 'ancient';
+  if (g === 'dome' || g === 'vault' || g === 'hall' || name.includes('cathedral') || name.includes('chapel') || name.includes('hall') || name.includes('mosque') || name.includes('abbey') || name.includes('gym') || name.includes('pool') || name.includes('silo')) return 'hall';
+  return 'studio';
+}
+
+const GEOMETRY_LABELS = {
+  room: 'Enclosed Room',
+  hall: 'Concert Hall',
+  dome: 'Circular Dome',
+  vault: 'Vaulted Nave',
+  circle: 'Stone Ring · Open-Air',
+  monolith: 'Stone Monoliths · Open-Air',
+  canyon: 'Open-Air Cliffs',
+  cave: 'Stone Cavern',
+  corridor: 'Narrow Corridor'
+};
+
+function renderSpaceSilhouette(svgEl, room) {
+  if (!svgEl) return;
+  const g = getSpaceGeometry(room);
+  const stroke = '#d8d0c3';
+  const accent = '#d9825b';
+  const dim = '#6c655a';
+  const shapes = {
+    dome: `
+      <path d="M40 104 L40 62 Q40 18 180 18 Q320 18 320 62 L320 104" fill="none" stroke="${stroke}" stroke-width="1.6"/>
+      <path d="M72 104 L72 64 Q72 30 180 30 Q288 30 288 64 L288 104" fill="none" stroke="${dim}" stroke-width="1" stroke-dasharray="3 4"/>
+      <line x1="20" y1="104" x2="340" y2="104" stroke="${stroke}" stroke-width="1.4"/>
+      <circle cx="180" cy="76" r="4" fill="${accent}"/>
+      <circle cx="180" cy="76" r="18" fill="none" stroke="${accent}" stroke-width="0.9" opacity="0.55"/>
+      <circle cx="180" cy="76" r="36" fill="none" stroke="${accent}" stroke-width="0.7" opacity="0.32"/>`,
+    vault: `
+      <path d="M36 104 L36 52 Q96 14 180 14 Q264 14 324 52 L324 104" fill="none" stroke="${stroke}" stroke-width="1.6"/>
+      <path d="M78 104 L78 58 Q128 28 180 28 Q232 28 282 58 L282 104" fill="none" stroke="${dim}" stroke-width="1" stroke-dasharray="3 4"/>
+      <line x1="180" y1="14" x2="180" y2="104" stroke="${dim}" stroke-width="0.8" stroke-dasharray="2 4"/>
+      <line x1="20" y1="104" x2="340" y2="104" stroke="${stroke}" stroke-width="1.4"/>
+      <circle cx="180" cy="78" r="4" fill="${accent}"/>
+      <path d="M126 74 Q180 42 234 74" fill="none" stroke="${accent}" stroke-width="1" opacity="0.6"/>`,
+    circle: `
+      <ellipse cx="180" cy="68" rx="112" ry="30" fill="none" stroke="${dim}" stroke-width="1" stroke-dasharray="4 4"/>
+      <rect x="82" y="42" width="12" height="36" fill="#2c2925" stroke="${stroke}" stroke-width="1.3"/>
+      <rect x="118" y="28" width="12" height="32" fill="#2c2925" stroke="${stroke}" stroke-width="1.3"/>
+      <rect x="174" y="22" width="12" height="30" fill="#2c2925" stroke="${stroke}" stroke-width="1.3"/>
+      <rect x="230" y="28" width="12" height="32" fill="#2c2925" stroke="${stroke}" stroke-width="1.3"/>
+      <rect x="266" y="42" width="12" height="36" fill="#2c2925" stroke="${stroke}" stroke-width="1.3"/>
+      <rect x="128" y="68" width="10" height="28" fill="#2c2925" stroke="${stroke}" stroke-width="1.1"/>
+      <rect x="222" y="68" width="10" height="28" fill="#2c2925" stroke="${stroke}" stroke-width="1.1"/>
+      <circle cx="180" cy="68" r="4" fill="${accent}"/>
+      <circle cx="180" cy="68" r="24" fill="none" stroke="${accent}" stroke-width="0.9" opacity="0.5"/>`,
+    monolith: `
+      <line x1="20" y1="104" x2="340" y2="104" stroke="${stroke}" stroke-width="1.4"/>
+      <path d="M74 104 L74 36 L118 36 L118 104 M142 104 L142 26 L160 26 L160 104 M200 104 L200 26 L218 26 L218 104 M242 104 L242 36 L286 36 L286 104" fill="#282521" stroke="${stroke}" stroke-width="1.4"/>
+      <line x1="66" y1="36" x2="126" y2="36" stroke="${stroke}" stroke-width="2.2"/>
+      <line x1="234" y1="36" x2="294" y2="36" stroke="${stroke}" stroke-width="2.2"/>
+      <circle cx="180" cy="76" r="4" fill="${accent}"/>
+      <path d="M122 68 Q180 54 238 68" fill="none" stroke="${accent}" stroke-width="1" stroke-dasharray="3 3" opacity="0.65"/>`,
+    canyon: `
+      <path d="M18 18 L58 24 L68 50 L92 54 L106 86 L142 98 L218 98 L254 84 L268 52 L294 46 L306 20 L342 16" fill="none" stroke="${stroke}" stroke-width="1.7"/>
+      <path d="M76 58 L272 58" fill="none" stroke="${accent}" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>
+      <path d="M98 76 L260 76" fill="none" stroke="${accent}" stroke-width="0.9" stroke-dasharray="3 4" opacity="0.45"/>
+      <circle cx="180" cy="90" r="4" fill="${accent}"/>`,
+    cave: `
+      <path d="M26 104 C28 58 64 26 124 22 C164 19 208 26 248 22 C304 18 332 54 334 104" fill="none" stroke="${stroke}" stroke-width="1.6"/>
+      <path d="M58 104 C62 72 92 48 142 42 C188 37 226 48 266 44 C294 42 308 72 308 104" fill="none" stroke="${dim}" stroke-width="1" stroke-dasharray="3 4"/>
+      <line x1="18" y1="104" x2="342" y2="104" stroke="${stroke}" stroke-width="1.4"/>
+      <circle cx="180" cy="76" r="4" fill="${accent}"/>
+      <circle cx="180" cy="76" r="22" fill="none" stroke="${accent}" stroke-width="0.9" opacity="0.5"/>`,
+    hall: `
+      <path d="M36 104 L36 30 L324 22 L324 104 Z" fill="none" stroke="${stroke}" stroke-width="1.6"/>
+      <polyline points="200,104 200,90 232,90 232,76 264,76 264,62 296,62 296,48 324,48" fill="none" stroke="${dim}" stroke-width="1.2"/>
+      <circle cx="110" cy="78" r="4" fill="${accent}"/>
+      <path d="M110 78 L180 26 L264 60" fill="none" stroke="${accent}" stroke-width="0.9" stroke-dasharray="3 4" opacity="0.65"/>`,
+    room: `
+      <rect x="64" y="28" width="232" height="72" fill="none" stroke="${stroke}" stroke-width="1.6"/>
+      <line x1="64" y1="64" x2="296" y2="64" stroke="${dim}" stroke-width="0.8" stroke-dasharray="3 4"/>
+      <line x1="180" y1="28" x2="180" y2="100" stroke="${dim}" stroke-width="0.8" stroke-dasharray="3 4"/>
+      <circle cx="180" cy="64" r="4" fill="${accent}"/>
+      <circle cx="180" cy="64" r="22" fill="none" stroke="${accent}" stroke-width="0.9" opacity="0.5"/>`
+  };
+  svgEl.innerHTML = shapes[g] || shapes.room;
+}
+
+function renderRuledSpacesIndex(selectedId) {
+  const container = el('ruled-spaces-index');
+  if (!container) return;
+  const q = (state.catalogSearch || '').trim().toLowerCase();
+  const cat = state.catalogFilter || 'all';
+  const filtered = state.rooms.filter((r) => {
+    if (cat !== 'all' && classifySpaceCategory(r) !== cat) return false;
+    if (q) {
+      const hay = `${r.name} ${r.provenance || ''} ${r.acousticTag || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const countEl = el('catalog-count-label');
+  if (countEl) countEl.textContent = `Acoustic Atlas · ${filtered.length} of ${state.rooms.length} Spaces`;
+  container.innerHTML = '';
+  if (!filtered.length) {
+    container.innerHTML = '<div class="muted-xs" style="padding:18px 4px;">No spaces match that search yet.</div>';
+    return;
+  }
+  const maxRt = 12.0;
+  filtered.forEach((r) => {
+    const rtNum = r.positions?.length
+      ? (r.positions.reduce((a, p) => a + p.rt60, 0) / r.positions.length)
+      : (r._preset?.rt60Mid || 0);
+    const barPct = Math.max(4, Math.min(100, Math.round((Math.log10(1 + rtNum * 2) / Math.log10(1 + maxRt * 2)) * 100)));
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `index-row${r.id === selectedId ? ' active' : ''}`;
+    const geoLabel = GEOMETRY_LABELS[getSpaceGeometry(r)] || 'Room';
+    const subText = r.isDemo ? `${geoLabel} · ${r.provenance || r.acousticTag || ''}` : `My Recording · ${r.positions?.length || 0} spot(s)`;
+    row.innerHTML = `
+      <span class="index-main">
+        <span class="index-name">${r.name}</span>
+        <span class="index-sub">${subText}</span>
+      </span>
+      <span class="index-right">
+        <span class="index-rt">${rtNum.toFixed(2)}s</span>
+        <span class="decay-bar-track"><span class="decay-bar-fill" style="width:${barPct}%"></span></span>
+      </span>`;
+    row.onclick = () => {
+      state.selectedRoomId = r.id;
+      saveStore();
+      syncConvolverIR();
+      renderUI();
+    };
+    container.appendChild(row);
+  });
+}
+
 function renderUI() {
   const room = getSelectedRoom();
   ensureRoomHydrated(room);
@@ -1284,10 +1428,28 @@ function renderUI() {
     : '0.00';
 
   if (el('space-summary-badge')) {
-    el('space-summary-badge').textContent = `${room?.acousticTag || 'Space'} · ${avgRoomRT}s RT60`;
+    el('space-summary-badge').textContent = `${avgRoomRT}s RT60`;
   }
   if (el('space-summary-desc')) {
     el('space-summary-desc').textContent = room?.provenance || `${room?.acousticTag || 'Space'} · Acoustic Profile`;
+  }
+  const geoLabel = GEOMETRY_LABELS[getSpaceGeometry(room)] || 'Acoustic Geometry';
+  if (el('home-plate-eyebrow')) el('home-plate-eyebrow').textContent = geoLabel;
+  if (el('home-plate-title')) el('home-plate-title').textContent = roomName;
+  if (el('live-plate-eyebrow')) el('live-plate-eyebrow').textContent = state.standingMode === 'separate' ? `${geoLabel} · Separate Mic & Speaker` : `${geoLabel} · Standing Inside`;
+  if (el('live-plate-title')) el('live-plate-title').textContent = roomName;
+  if (el('analysis-plate-eyebrow')) el('analysis-plate-eyebrow').textContent = `${geoLabel} · Acoustic Monograph`;
+  if (el('analysis-plate-title')) el('analysis-plate-title').textContent = roomName;
+  renderSpaceSilhouette(el('home-silhouette-svg'), room);
+  renderSpaceSilhouette(el('live-silhouette-svg'), room);
+  renderSpaceSilhouette(el('analysis-silhouette-svg'), room);
+  renderRuledSpacesIndex(room?.id);
+  if (el('stand-same')) el('stand-same').classList.toggle('selected', state.standingMode !== 'separate');
+  if (el('stand-separate')) el('stand-separate').classList.toggle('selected', state.standingMode === 'separate');
+  if (el('standing-mode-desc')) {
+    el('standing-mode-desc').textContent = state.standingMode === 'separate'
+      ? 'Mic and speaker are positioned separately. Drag them in the drawer below.'
+      : 'Sound and ears are in the exact same spot, as if you’re really standing there.';
   }
   if (el('btn-delete-selected-space')) {
     el('btn-delete-selected-space').classList.toggle('hidden', !room || Boolean(room.isDemo));
@@ -1304,7 +1466,7 @@ function renderUI() {
 
   // Live Mic UI
   if (el('btn-live-mic')) {
-    el('btn-live-mic').textContent = state.isLiveMic ? 'Stop' : 'Live';
+    el('btn-live-mic').innerHTML = state.isLiveMic ? 'Stop' : 'Speak<br/>Live';
     el('btn-live-mic').classList.toggle('live-on', state.isLiveMic);
   }
   if (el('live-mic-status')) {
@@ -1642,6 +1804,39 @@ function bindEvents() {
   if (el('active-room-pill')) {
     el('active-room-pill').onclick = () => switchTab('spaces');
   }
+  if (el('stand-same')) {
+    el('stand-same').onclick = () => {
+      state.standingMode = 'same';
+      const room = getSelectedRoom();
+      if (room) {
+        room.speakerX = room.listenerX;
+        room.speakerY = room.listenerY;
+        syncConvolverIR();
+      }
+      renderUI();
+    };
+  }
+  if (el('stand-separate')) {
+    el('stand-separate').onclick = () => {
+      state.standingMode = 'separate';
+      const pro = el('live-pro-drawer');
+      if (pro) pro.open = true;
+      renderUI();
+    };
+  }
+  if (el('space-search-input')) {
+    el('space-search-input').oninput = (e) => {
+      state.catalogSearch = e.target.value || '';
+      renderRuledSpacesIndex(state.selectedRoomId);
+    };
+  }
+  document.querySelectorAll('#catalog-filters .filter-pill').forEach((pill) => {
+    pill.onclick = () => {
+      state.catalogFilter = pill.dataset.cat || 'all';
+      document.querySelectorAll('#catalog-filters .filter-pill').forEach((p) => p.classList.toggle('active', p === pill));
+      renderRuledSpacesIndex(state.selectedRoomId);
+    };
+  });
 
   const onSelectRoom = (id) => {
     state.selectedRoomId = id;

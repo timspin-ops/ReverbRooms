@@ -268,6 +268,277 @@ export const ROOM_PRESETS = [
     spaceType: 'indoor', geometry: 'room',
     provenance: 'Glass & Upholstery Compact Interior · Tight Slap & Chest Mode',
     seed: 977
+  },
+  // ── Expanded World, Ancient & Natural Acoustic Atlas (26 → 52) ──
+  {
+    name: 'Göbekli Tepe (Enclosure D)',
+    rt60Low: 1.15, rt60Mid: 0.94, rt60High: 0.62,
+    predelayMs: 14, density: 0.68, erGain: 0.64,
+    tapsMs: [14.5, 29.0, 48.0, 74.0, 108.0],
+    resonantModes: [{ f: 142, amp: 0.012, rt: 1.4 }],
+    dims: { l: 20.0, w: 20.0, h: 5.5 },
+    spaceType: 'outdoor', geometry: 'circle',
+    provenance: '11,500-Year-Old Carved Limestone T-Pillars · Focused Ring Reflections',
+    seed: 1009
+  },
+  {
+    name: 'Petra Siq (Sandstone Gorge)',
+    rt60Low: 3.10, rt60Mid: 2.55, rt60High: 1.45,
+    predelayMs: 28, density: 0.72, erGain: 0.78,
+    tapsMs: [26.0, 62.0, 118.0, 195.0, 310.0, 460.0],
+    dims: { l: 80.0, w: 4.0, h: 65.0 },
+    spaceType: 'outdoor', geometry: 'canyon',
+    provenance: 'Towering Rose Sandstone Slot Canyon · Flutter & Deep Corridor Bloom',
+    seed: 1021
+  },
+  {
+    name: 'Inchindown Oil Tanks',
+    rt60Low: 14.50, rt60Mid: 11.80, rt60High: 6.20,
+    predelayMs: 65, density: 0.99, erGain: 0.58,
+    tapsMs: [45.0, 92.0, 165.0, 280.0, 440.0, 690.0],
+    dims: { l: 80.0, w: 9.0, h: 13.5 },
+    spaceType: 'indoor', geometry: 'vault',
+    provenance: 'Subterranean Concrete Cistern · World-Record Monumental Decay',
+    seed: 1031
+  },
+  {
+    name: 'Hal Saflieni Hypogeum',
+    rt60Low: 3.40, rt60Mid: 2.20, rt60High: 0.92,
+    predelayMs: 9, density: 0.94, erGain: 0.62,
+    tapsMs: [8.5, 16.0, 26.5, 41.0, 62.0],
+    resonantModes: [
+      { f: 110, amp: 0.032, rt: 3.1 },
+      { f: 220, amp: 0.015, rt: 2.2 }
+    ],
+    dims: { l: 9.5, w: 6.2, h: 4.1 },
+    spaceType: 'indoor', geometry: 'cave',
+    provenance: 'Neolithic Carved Limestone Oracle Chamber · Strong 110 Hz Resonance',
+    seed: 1049
+  },
+  {
+    name: 'Newgrange Passage Tomb',
+    rt60Low: 1.95, rt60Mid: 1.38, rt60High: 0.65,
+    predelayMs: 7, density: 0.90, erGain: 0.56,
+    tapsMs: [6.8, 13.5, 22.0, 34.0, 52.0],
+    resonantModes: [{ f: 106, amp: 0.025, rt: 2.1 }],
+    dims: { l: 19.0, w: 2.2, h: 6.0 },
+    spaceType: 'indoor', geometry: 'cave',
+    provenance: 'Corbelled Megalithic Stone Chamber · Intimate Low-Frequency Hum',
+    seed: 1061
+  },
+  {
+    name: 'Chichén Itzá (El Castillo)',
+    rt60Low: 1.25, rt60Mid: 0.98, rt60High: 0.88,
+    predelayMs: 52, density: 0.42, erGain: 0.82,
+    tapsMs: [52.0, 58.0, 66.0, 76.0, 89.0, 108.0],
+    dims: { l: 55.0, w: 55.0, h: 30.0 },
+    spaceType: 'outdoor', geometry: 'monolith',
+    provenance: 'Stepped Limestone Staircase · Famous Chirped Quetzal-Bird Reflection',
+    seed: 1069
+  },
+  {
+    name: 'Fingal’s Cave (Hebrides)',
+    rt60Low: 4.20, rt60Mid: 3.10, rt60High: 1.65,
+    predelayMs: 26, density: 0.92, erGain: 0.68,
+    tapsMs: [24.0, 48.0, 82.0, 134.0, 210.0],
+    dims: { l: 69.0, w: 12.0, h: 22.0 },
+    spaceType: 'indoor', geometry: 'cave',
+    provenance: 'Hexagonal Basalt Sea Cavern · Cathedral-Like Tidal Stone Vault',
+    seed: 1087
+  },
+  {
+    name: 'Mammoth Cave (Gothic Ave)',
+    rt60Low: 3.60, rt60Mid: 2.60, rt60High: 1.05,
+    predelayMs: 22, density: 0.93, erGain: 0.54,
+    tapsMs: [19.0, 38.0, 64.0, 98.0, 148.0],
+    dims: { l: 48.0, w: 16.0, h: 12.0 },
+    spaceType: 'indoor', geometry: 'cave',
+    provenance: 'Damp Limestone Subterranean Hall · Smooth Dark Diffusion',
+    seed: 1093
+  },
+  {
+    name: 'Lascaux Cave (Hall of Bulls)',
+    rt60Low: 2.35, rt60Mid: 1.72, rt60High: 0.88,
+    predelayMs: 12, density: 0.91, erGain: 0.58,
+    tapsMs: [11.5, 22.0, 36.0, 56.0, 84.0],
+    dims: { l: 17.0, w: 6.5, h: 5.5 },
+    spaceType: 'indoor', geometry: 'cave',
+    provenance: 'Curved Paleolithic Limestone Gallery · Warm Vocal Focus',
+    seed: 1103
+  },
+  {
+    name: 'Salt Cathedral (Zipaquirá)',
+    rt60Low: 5.60, rt60Mid: 4.40, rt60High: 2.15,
+    predelayMs: 38, density: 0.97, erGain: 0.50,
+    tapsMs: [34.0, 58.0, 92.0, 138.0, 198.0],
+    dims: { l: 75.0, w: 22.0, h: 18.0 },
+    spaceType: 'indoor', geometry: 'cave',
+    provenance: 'Excavated Halite Rock Mine Nave · Deep Earthy Envelopment',
+    seed: 1117
+  },
+  {
+    name: 'Derinkuyu Underground City',
+    rt60Low: 1.80, rt60Mid: 1.35, rt60High: 0.72,
+    predelayMs: 8, density: 0.88, erGain: 0.56,
+    tapsMs: [7.5, 15.0, 26.0, 42.0, 68.0],
+    dims: { l: 18.0, w: 5.0, h: 3.4 },
+    spaceType: 'indoor', geometry: 'cave',
+    provenance: 'Carved Volcanic Tuff Tunnels · Dry-Stone Intimate Passage',
+    seed: 1129
+  },
+  {
+    name: 'Notre-Dame de Paris',
+    rt60Low: 6.40, rt60Mid: 5.10, rt60High: 2.35,
+    predelayMs: 46, density: 0.99, erGain: 0.46,
+    tapsMs: [42.0, 68.0, 102.0, 148.0, 210.0],
+    dims: { l: 80.0, w: 32.0, h: 33.0 },
+    spaceType: 'indoor', geometry: 'vault',
+    provenance: 'High Ribbed Limestone Vaults · Radiant Choral Bloom',
+    seed: 1151
+  },
+  {
+    name: 'Westminster Abbey (Nave)',
+    rt60Low: 5.40, rt60Mid: 4.50, rt60High: 2.05,
+    predelayMs: 40, density: 0.98, erGain: 0.48,
+    tapsMs: [36.0, 60.0, 94.0, 138.0, 192.0],
+    dims: { l: 72.0, w: 22.0, h: 31.0 },
+    spaceType: 'indoor', geometry: 'vault',
+    provenance: 'English Gothic Stone & Oak Choir · Majestic 4.5s Organ Tail',
+    seed: 1163
+  },
+  {
+    name: 'Sistine Chapel (Vatican)',
+    rt60Low: 4.85, rt60Mid: 3.95, rt60High: 1.95,
+    predelayMs: 28, density: 0.97, erGain: 0.54,
+    tapsMs: [24.0, 44.0, 69.0, 102.0, 144.0],
+    dims: { l: 40.9, w: 13.4, h: 20.7 },
+    spaceType: 'indoor', geometry: 'vault',
+    provenance: 'Frescoed Plaster Barrel Vault · Luminous Renaissance Choral Decay',
+    seed: 1171
+  },
+  {
+    name: 'Concertgebouw (Amsterdam)',
+    rt60Low: 2.25, rt60Mid: 2.05, rt60High: 1.38,
+    predelayMs: 24, density: 0.97, erGain: 0.46,
+    tapsMs: [22.0, 35.0, 50.0, 68.0, 92.0],
+    dims: { l: 44.0, w: 27.8, h: 17.0 },
+    spaceType: 'indoor', geometry: 'hall',
+    provenance: 'Classic Shoebox Plaster Hall · Lush Blended Orchestra Warmth',
+    seed: 1187
+  },
+  {
+    name: 'Elbphilharmonie (Hamburg)',
+    rt60Low: 2.15, rt60Mid: 2.02, rt60High: 1.48,
+    predelayMs: 20, density: 0.98, erGain: 0.44,
+    tapsMs: [18.0, 29.0, 43.0, 61.0, 84.0],
+    dims: { l: 50.0, w: 38.0, h: 25.0 },
+    spaceType: 'indoor', geometry: 'hall',
+    provenance: 'Vineyard Carved-Gypsum "White Skin" · Precise Modern Detail',
+    seed: 1193
+  },
+  {
+    name: 'Musikverein (Vienna)',
+    rt60Low: 2.30, rt60Mid: 2.04, rt60High: 1.28,
+    predelayMs: 22, density: 0.97, erGain: 0.48,
+    tapsMs: [21.0, 34.0, 49.0, 67.0, 89.0],
+    dims: { l: 48.8, w: 19.1, h: 17.8 },
+    spaceType: 'indoor', geometry: 'hall',
+    provenance: 'Gilded Timber & Coffered Ceiling · Enveloping Golden Hall',
+    seed: 1201
+  },
+  {
+    name: 'Blue Mosque (Istanbul)',
+    rt60Low: 5.90, rt60Mid: 4.80, rt60High: 2.25,
+    predelayMs: 48, density: 0.98, erGain: 0.46,
+    tapsMs: [44.0, 72.0, 110.0, 160.0, 224.0],
+    dims: { l: 64.0, w: 64.0, h: 43.0 },
+    spaceType: 'indoor', geometry: 'dome',
+    provenance: 'Cascading Iznik-Tiled Domes · Serene Monumental Decay',
+    seed: 1217
+  },
+  {
+    name: 'Canyon de Chelly',
+    rt60Low: 2.40, rt60Mid: 1.85, rt60High: 0.65,
+    predelayMs: 145, density: 0.30, erGain: 0.84,
+    tapsMs: [145.0, 340.0, 620.0, 990.0, 1460.0],
+    dims: { l: 80.0, w: 48.0, h: 55.0 },
+    spaceType: 'outdoor', geometry: 'canyon',
+    provenance: 'Vertical Navajo Sandstone Walls · Distinct Layered Desert Reflections',
+    seed: 1229
+  },
+  {
+    name: 'Meteora Cliff Courtyard',
+    rt60Low: 2.05, rt60Mid: 1.55, rt60High: 0.72,
+    predelayMs: 92, density: 0.36, erGain: 0.76,
+    tapsMs: [92.0, 210.0, 380.0, 610.0],
+    dims: { l: 60.0, w: 42.0, h: 50.0 },
+    spaceType: 'outdoor', geometry: 'canyon',
+    provenance: 'Sandstone Pillar Monastery Terrace · Open-Air Mountain Return',
+    seed: 1237
+  },
+  {
+    name: 'Parthenon (Athens)',
+    rt60Low: 1.15, rt60Mid: 0.92, rt60High: 0.64,
+    predelayMs: 28, density: 0.56, erGain: 0.66,
+    tapsMs: [26.0, 54.0, 88.0, 132.0],
+    dims: { l: 69.5, w: 30.9, h: 13.7 },
+    spaceType: 'outdoor', geometry: 'monolith',
+    provenance: 'Open Pentelic Marble Colonnade · Crisp Aegean Stone Slap',
+    seed: 1249
+  },
+  {
+    name: 'Alcatraz Cellblock B',
+    rt60Low: 2.95, rt60Mid: 2.75, rt60High: 2.05,
+    predelayMs: 12, density: 0.92, erGain: 0.72,
+    tapsMs: [10.0, 21.0, 36.0, 56.0, 84.0, 122.0],
+    dims: { l: 62.0, w: 12.0, h: 11.5 },
+    spaceType: 'indoor', geometry: 'hall',
+    provenance: 'Painted Steel Bars & Concrete Tiers · Metallic Bright Flutter',
+    seed: 1259
+  },
+  {
+    name: 'Concrete Grain Silo',
+    rt60Low: 7.40, rt60Mid: 6.20, rt60High: 3.10,
+    predelayMs: 16, density: 0.98, erGain: 0.64,
+    tapsMs: [14.0, 28.0, 44.0, 62.0, 84.0],
+    resonantModes: [
+      { f: 82, amp: 0.022, rt: 5.5 },
+      { f: 164, amp: 0.015, rt: 4.1 }
+    ],
+    dims: { l: 10.0, w: 10.0, h: 36.0 },
+    spaceType: 'indoor', geometry: 'dome',
+    provenance: 'Tall Cylindrical Concrete Shaft · Towering Circular Ring',
+    seed: 1277
+  },
+  {
+    name: 'Japanese Teahouse (Tatami)',
+    rt60Low: 0.36, rt60Mid: 0.28, rt60High: 0.20,
+    predelayMs: 3, density: 0.80, erGain: 0.28,
+    tapsMs: [3.2, 6.4, 10.8, 16.5],
+    dims: { l: 3.6, w: 2.7, h: 2.4 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Shoji Paper, Cedar & Woven Tatami · Soft Intimate Quietude',
+    seed: 1289
+  },
+  {
+    name: 'Motown Studio A (Hitsville)',
+    rt60Low: 0.72, rt60Mid: 0.58, rt60High: 0.38,
+    predelayMs: 6, density: 0.86, erGain: 0.44,
+    tapsMs: [6.2, 11.4, 18.2, 27.0, 38.5],
+    dims: { l: 8.5, w: 7.0, h: 3.2 },
+    spaceType: 'indoor', geometry: 'room',
+    provenance: 'Basement Linoleum & Wood Paneling · Punchy Vintage Glue',
+    seed: 1297
+  },
+  {
+    name: 'Olympic Swimming Pool (Empty)',
+    rt60Low: 4.30, rt60Mid: 4.65, rt60High: 3.85,
+    predelayMs: 18, density: 0.96, erGain: 0.70,
+    tapsMs: [16.0, 31.0, 50.0, 74.0, 104.0],
+    dims: { l: 50.0, w: 25.0, h: 12.0 },
+    spaceType: 'indoor', geometry: 'hall',
+    provenance: 'Glazed Ceramic Basin & Concrete Deck · High-Energy Splashy Tail',
+    seed: 1307
   }
 ];
 
