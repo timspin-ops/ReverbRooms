@@ -54,7 +54,7 @@
       <section id="tab-spaces" class="tab-panel active">
         <div class="hero">
           <h2>Step inside any room’s real echo.</h2>
-          <p>Speak or play audio inside <b>40 real measured spaces</b> from the University of York OpenAIR archive and 52 modeled landmarks — or record your own room with an iPhone to unlock walk-in AR.</p>
+          <p>Speak or play audio inside <b>68 real measured spaces</b> (OpenAIR, MIT IR Survey, and RWTH Aachen AIR) plus 52 modeled landmarks — or record your own room with an iPhone to unlock walk-in AR.</p>
           <div class="hero-actions">
             <button id="btn-go-play" class="btn btn-primary" type="button">Play in a Space</button>
             <button id="btn-go-capture" class="btn btn-secondary" type="button">Record a Room</button>
@@ -96,7 +96,7 @@
 
           <div id="catalog-filters" class="filter-strip" role="tablist" aria-label="Space categories">
             <button class="filter-pill active" data-cat="all" type="button">All</button>
-            <button class="filter-pill" data-cat="measured" type="button">Measured (OpenAIR)</button>
+            <button class="filter-pill" data-cat="measured" type="button">Measured</button>
             <button class="filter-pill" data-cat="modeled" type="button">Modeled</button>
             <button class="filter-pill" data-cat="mine" type="button">My Spaces</button>
             <button class="filter-pill" data-cat="ancient" type="button">Ancient &amp; Open-Air</button>
@@ -674,7 +674,7 @@
         <div class="card">
           <h3>Credits &amp; Acoustic Sources</h3>
           <div class="help-block">
-            <p class="muted-sm"><b>Measured Captures (40 spaces):</b> Real on-site impulse responses sourced from the <b>Open Acoustic Impulse Response (OpenAIR) Library</b>, hosted by the Audiolab at the University of York (<a href="https://openair.hosted.york.ac.uk/" target="_blank" rel="noopener" style="color:var(--accent);">openair.hosted.york.ac.uk</a>). Used under Creative Commons Attribution licenses (CC BY). B-format Ambisonic captures are decoded to stereo; files are trimmed to the direct peak and peak-normalized for clean playback.</p>
+            <p class="muted-sm"><b>Measured Captures:</b> Real on-site impulse responses sourced from: (1) <b>OpenAIR Library</b>, Audiolab, University of York (<a href="https://openair.hosted.york.ac.uk/" target="_blank" rel="noopener" style="color:var(--accent);">openair.hosted.york.ac.uk</a>, CC BY); (2) <b>MIT Impulse Response Survey</b>, Traer &amp; McDermott, PNAS 2016 (<a href="https://mcdermottlab.mit.edu/Reverb/IR_Survey.html" target="_blank" rel="noopener" style="color:var(--accent);">mcdermottlab.mit.edu</a>, CC BY 4.0); and (3) <b>RWTH Aachen AIR Database</b> (MIT License, if included). B-format files are decoded to stereo; all files are peak-normalized for clean playback.</p>
             <p class="muted-sm"><b>Modeled Approximations (52 spaces):</b> Procedurally synthesized in math from published architectural dimensions, RT60 ranges, and surface characteristics where no open field recording is bundled. They are acoustic approximations, not on-site recordings.</p>
             <p class="muted-xs" id="openair-credits-list"></p>
           </div>

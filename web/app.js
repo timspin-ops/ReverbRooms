@@ -328,13 +328,13 @@ function ensureRoomHydrated(room) {
 
 function buildDemoRooms() {
   const sr = 48000;
-  const mapPreset = (preset, sourceTag) => ({
+  const mapPreset = (preset, fallbackSource) => ({
     id: preset.id || uid(),
     name: preset.name,
     sampleRate: sr,
     spaceType: preset.spaceType || 'indoor',
     geometry: preset.geometry || (preset.spaceType === 'outdoor' ? 'canyon' : 'room'),
-    source: sourceTag,
+    source: preset.source || fallbackSource,
     irUrl: preset.irUrl || null,
     credit: preset.credit || null,
     license: preset.license || null,
@@ -1361,8 +1361,8 @@ function populateSpaceSelect(selectEl, selectedId) {
   if (!selectEl) return;
   selectEl.innerHTML = '';
   const mine = state.rooms.filter((r) => !r.isDemo);
-  const measured = state.rooms.filter((r) => r.isDemo && r.source === 'openair');
-  const modeled = state.rooms.filter((r) => r.isDemo && r.source !== 'openair');
+  const measured = state.rooms.filter((r) => r.isDemo && r.irUrl);
+  const modeled = state.rooms.filter((r) => r.isDemo && !r.irUrl);
 
   const appendGroup = (label, items) => {
     if (!items.length) return;
@@ -1381,7 +1381,7 @@ function populateSpaceSelect(selectEl, selectedId) {
     selectEl.appendChild(grp);
   };
   appendGroup('My Recorded Spaces', mine);
-  appendGroup(`Measured Captures · OpenAIR (${measured.length})`, measured);
+  appendGroup(`Measured Captures (${measured.length})`, measured);
   appendGroup(`Modeled Approximations (${modeled.length})`, modeled);
   if (selectedId && [...selectEl.options].some((o) => o.value === selectedId)) {
     selectEl.value = selectedId;
@@ -1486,9 +1486,9 @@ function renderRuledSpacesIndex(selectedId) {
   const cat = state.catalogFilter || 'all';
   const filtered = state.rooms.filter((r) => {
     if (cat === 'measured') {
-      if (!(r.isDemo && r.source === 'openair')) return false;
+      if (!(r.isDemo && r.irUrl)) return false;
     } else if (cat === 'modeled') {
-      if (!(r.isDemo && r.source !== 'openair')) return false;
+      if (!(r.isDemo && !r.irUrl)) return false;
     } else if (cat !== 'all' && classifySpaceCategory(r) !== cat) {
       return false;
     }
@@ -1518,7 +1518,7 @@ function renderRuledSpacesIndex(selectedId) {
     const subText = r.isDemo ? `${geoLabel} · ${r.provenance || r.acousticTag || ''}` : `My Recording · ${r.positions?.length || 0} spot(s)`;
     const srcBadge = !r.isDemo
       ? ''
-      : (r.source === 'openair'
+      : (r.irUrl
         ? '<span class="badge-measured">Measured</span>'
         : '<span class="badge-modeled">Modeled</span>');
     row.innerHTML = `
@@ -1562,7 +1562,9 @@ function renderUI() {
     el('space-summary-desc').textContent = room?.provenance || `${room?.acousticTag || 'Space'} · Acoustic Profile`;
   }
   const geoLabel = GEOMETRY_LABELS[getSpaceGeometry(room)] || 'Acoustic Geometry';
-  const sourceLabel = !room?.isDemo ? 'My Recording' : (room.source === 'openair' ? 'Measured · OpenAIR' : 'Modeled Approx.');
+  const sourceLabel = !room?.isDemo
+    ? 'My Recording'
+    : (room.irUrl ? `Measured · ${room.source === 'mit' ? 'MIT IR Survey' : (room.source === 'rwth' ? 'RWTH AIR' : 'OpenAIR')}` : 'Modeled Approx.');
   if (el('home-plate-eyebrow')) el('home-plate-eyebrow').textContent = `${geoLabel} · ${sourceLabel}`;
   if (el('home-plate-title')) el('home-plate-title').textContent = roomName;
   if (el('live-plate-eyebrow')) el('live-plate-eyebrow').textContent = state.standingMode === 'separate' ? `${geoLabel} · Speaker & Listener` : `${sourceLabel}`;
@@ -1570,7 +1572,10 @@ function renderUI() {
   if (el('analysis-plate-eyebrow')) el('analysis-plate-eyebrow').textContent = `${geoLabel} · ${sourceLabel}`;
   if (el('analysis-plate-title')) el('analysis-plate-title').textContent = roomName;
   if (el('openair-credits-list') && !el('openair-credits-list').dataset.filled) {
-    el('openair-credits-list').textContent = `Bundled OpenAIR spaces (${OPENAIR_PRESETS.length}): ${OPENAIR_PRESETS.map((p) => p.name).join(', ')}. All attributed under CC BY 4.0 via OpenAIR, University of York.`;
+    const oaCount = OPENAIR_PRESETS.filter((p) => p.source === 'openair').length;
+    const mitCount = OPENAIR_PRESETS.filter((p) => p.source === 'mit').length;
+    const rwthCount = OPENAIR_PRESETS.filter((p) => p.source === 'rwth').length;
+    el('openair-credits-list').textContent = `Bundled measured captures (${OPENAIR_PRESETS.length}): OpenAIR / Univ. of York (${oaCount}, CC BY) · MIT IR Survey / Traer & McDermott (${mitCount}, CC BY 4.0)${rwthCount ? ` · RWTH Aachen AIR (${rwthCount}, MIT License)` : ''}.`;
     el('openair-credits-list').dataset.filled = '1';
   }
   renderSpaceSilhouette(el('home-silhouette-svg'), room);
