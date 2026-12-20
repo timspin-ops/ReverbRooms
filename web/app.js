@@ -660,7 +660,7 @@ async function getRawMicStream(echoCancel = false) {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     }
   }
-  await refreshMicList();
+  refreshMicList().catch(() => {});
   return stream;
 }
 
@@ -1074,12 +1074,15 @@ async function setLiveMic(enabled) {
     unlockAudioSync();
     try {
       if (state.resRunning) stopResonanceTuner();
-      state.liveMicStatus = 'Starting mic...';
+      state.liveMicStatus = 'Listening…';
       renderUI();
-      await ensureAudioGraph();
-
       const useEchoCancel = state.speakerSafeMode;
-      liveMicStream = await getRawMicStream(useEchoCancel);
+      // Start audio graph & mic permission in parallel so Speak Live opens immediately
+      const [, stream] = await Promise.all([
+        ensureAudioGraph(),
+        getRawMicStream(useEchoCancel)
+      ]);
+      liveMicStream = stream;
       liveMicStream.getAudioTracks().forEach((t) => { t.enabled = true; });
       if (audioCtx.state !== 'running') await audioCtx.resume();
 
@@ -1818,6 +1821,27 @@ function renderUI() {
       drawETCRadar(el('etc-canvas'), pos.etcEnvelope, pos.reflections);
       drawFrequencyResonance(el('freq-canvas'), pos.hiResSpectrumDb || pos.spectrumDb);
       drawLiveAbsorptionHistory(el('absorption-canvas'), state.absorptionHistory);
+      const coachEl = el('room-setup-coach');
+      const coachBadge = el('room-coach-badge');
+      if (coachEl) {
+        const d = getRoomDims(room);
+        const listenerDist = (d.l * 0.38).toFixed(2);
+        const speakerDist = Math.max(0.35, Math.min(2.2, d.l * 0.22)).toFixed(2);
+        const sideClear = Math.max(0.4, Math.min(1.6, d.w * 0.22)).toFixed(2);
+        const heightMode = Math.round(171.5 / Math.max(1.8, d.h));
+        const topMode = state.detectedModes?.[0];
+        const warmth = pos.warmthBR ?? 1.0;
+        const bassTip = warmth > 1.25
+          ? `Bass decays noticeably longer than mids (${warmth.toFixed(2)}×) — pull speakers off the wall & corners, and try broadband traps in the rear corners.`
+          : (pos.rt60 > 0.75
+            ? `Lively room (${pos.rt60.toFixed(2)}s decay) — a thick rug plus absorption at first side-wall reflection points will tighten speech and music clarity.`
+            : `Well-controlled decay (${pos.rt60.toFixed(2)}s). Keep speakers symmetrical and avoid sitting dead-center (${(d.l * 0.5).toFixed(2)} m).`);
+        if (coachBadge) coachBadge.textContent = room.isDemo ? 'Dim. Estimate' : 'From Your Room';
+        coachEl.innerHTML = `
+          <p class="muted-sm"><b>Best Listener Spot:</b> Sit ~<b>${listenerDist} m</b> from the front wall (38% of room length) to avoid the dead-center bass null.</p>
+          <p class="muted-sm"><b>Best Speaker Placement:</b> Start ~<b>${speakerDist} m</b> out from the front wall and ~<b>${sideClear} m</b> from side walls (keep out of corners).</p>
+          <p class="muted-sm"><b>Ceiling Mode &amp; Tip:</b> Vertical height (${d.h.toFixed(1)} m) resonates around <b>${heightMode} Hz</b>${topMode ? `; strongest measured mode is <b>${topMode.freq} Hz</b>` : ''}. ${bassTip}</p>`;
+      }
     }
 
     // Detected resonant standing-wave modes (35..450 Hz) directly from room IR model

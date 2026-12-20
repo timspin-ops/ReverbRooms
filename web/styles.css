@@ -611,8 +611,8 @@ html, body {
 }
 
 /* ── Typography & Utility ───────────────────────────────── */
-.muted-sm { color: var(--ink-2); font-size: 0.88rem; margin: 0; line-height: 1.52; }
-.muted-xs { color: var(--muted); font-size: 0.79rem; line-height: 1.42; }
+.muted-sm { color: var(--ink-2); font-size: 0.94rem; margin: 0; line-height: 1.56; }
+.muted-xs { color: var(--ink-2); font-size: 0.85rem; line-height: 1.48; opacity: 0.88; }
 .label-sm {
   font-family: var(--font-mono);
   font-size: 0.69rem;

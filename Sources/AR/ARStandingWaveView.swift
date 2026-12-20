@@ -48,8 +48,12 @@ enum ARDisplayScale: String, CaseIterable {
 @MainActor
 final class ARTonePlayer: ObservableObject {
     @Published var isPlaying = false
+    @Published var isMicLive = false
+    var onMicLevel: ((Float) -> Void)?
+
     private var engine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
+    private var micEngine: AVAudioEngine?
     private var phase: Double = 0
     private var targetFrequency: Double = 110
 
@@ -62,8 +66,63 @@ final class ARTonePlayer: ObservableObject {
         if isPlaying {
             stop()
         } else {
+            stopMic()
             start()
         }
+    }
+
+    func toggleMic() {
+        if isMicLive {
+            stopMic()
+        } else {
+            stop()
+            startMic()
+        }
+    }
+
+    private func startMic() {
+        stopMic()
+        let eng = AVAudioEngine()
+        let input = eng.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { return }
+
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            guard let data = buffer.floatChannelData?[0] else { return }
+            let count = Int(buffer.frameLength)
+            if count == 0 { return }
+            var sumSq: Float = 0
+            for i in 0..<count {
+                let s = data[i]
+                sumSq += s * s
+            }
+            let rms = sqrtf(sumSq / Float(count))
+            let boosted = min(1.0, max(0.0, rms * 8.5))
+            Task { @MainActor [weak self] in
+                self?.onMicLevel?(boosted)
+            }
+        }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+            try AVAudioSession.sharedInstance().setActive(true)
+            eng.prepare()
+            try eng.start()
+            self.micEngine = eng
+            self.isMicLive = true
+        } catch {
+            input.removeTap(onBus: 0)
+            self.isMicLive = false
+        }
+    }
+
+    func stopMic() {
+        if let eng = micEngine {
+            eng.inputNode.removeTap(onBus: 0)
+            eng.stop()
+        }
+        micEngine = nil
+        isMicLive = false
+        onMicLevel?(0)
     }
 
     private func start() {
@@ -181,6 +240,19 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
             rebuildWaveGeometry(inside: root)
         } else {
             updateWaveAnimationParams()
+        }
+    }
+
+    func applyMicLevel(_ level: Float) {
+        guard !waveNodes.isEmpty else { return }
+        let lv = max(0.0, min(1.0, level))
+        for (idx, node) in waveNodes.enumerated() {
+            let isAntiNode = (idx % 2 == 0)
+            let baseOpacity: CGFloat = isAntiNode ? 0.28 : 0.08
+            let peakBoost: CGFloat = isAntiNode ? 0.72 : 0.28
+            node.opacity = min(1.0, baseOpacity + CGFloat(lv) * peakBoost)
+            let scaleY: Float = 1.0 + lv * (isAntiNode ? 0.16 : 0.06)
+            node.scale = SCNVector3(1.0, scaleY, 1.0)
         }
     }
 
@@ -508,12 +580,27 @@ struct ARStandingWaveScreen: View {
                             }
                     }
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Button {
+                            tone.onMicLevel = { lv in
+                                controller.applyMicLevel(lv)
+                            }
+                            tone.toggleMic()
+                        } label: {
+                            Label(tone.isMicLive ? "Stop Mic" : "Mic Live", systemImage: tone.isMicLive ? "mic.fill" : "mic")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(tone.isMicLive ? Color(red: 0.173, green: 0.400, blue: 0.310) : Color(red: 0.20, green: 0.20, blue: 0.19))
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+
                         Button {
                             tone.toggle(frequency: selectedFreq)
                         } label: {
                             Label(tone.isPlaying ? "Stop Tone" : "Play Tone", systemImage: tone.isPlaying ? "stop.fill" : "waveform")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 11)
                                 .background(tone.isPlaying ? Color(red: 0.651, green: 0.196, blue: 0.196) : Color(red: 0.612, green: 0.259, blue: 0.129))
@@ -525,7 +612,7 @@ struct ARStandingWaveScreen: View {
                             controller.saveWorldMap()
                         } label: {
                             Label(controller.hasSavedMap ? "Update Map" : "Save Map", systemImage: "bookmark")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 11)
                                 .background(Color(red: 0.102, green: 0.098, blue: 0.090))
@@ -547,6 +634,7 @@ struct ARStandingWaveScreen: View {
         }
         .onDisappear {
             tone.stop()
+            tone.stopMic()
             controller.pauseSession()
         }
     }
