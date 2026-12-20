@@ -985,7 +985,7 @@ async function setLiveMic(enabled) {
 
       liveMicSource = audioCtx.createMediaStreamSource(liveMicStream);
       liveMicGain = audioCtx.createGain();
-      liveMicGain.gain.value = useEchoCancel ? 0.95 : 1.35;
+      liveMicGain.gain.value = useEchoCancel ? 1.15 : 1.75;
 
       liveMicAnalyser = audioCtx.createAnalyser();
       liveMicAnalyser.fftSize = 512;
@@ -997,20 +997,26 @@ async function setLiveMic(enabled) {
         hp.frequency.value = 95;
 
         liveMicSource.connect(hp);
-        hp.connect(liveMicAnalyser);
         hp.connect(liveMicGain);
-        liveMicGain.connect(masterBus);
       } else {
-        liveMicSource.connect(liveMicAnalyser);
         liveMicSource.connect(liveMicGain);
-        liveMicGain.connect(masterBus);
+      }
+      // Route analyser AFTER gain on the live destination path so iOS WebKit always pulls frames
+      liveMicGain.connect(liveMicAnalyser);
+      liveMicGain.connect(masterBus);
+
+      // On iOS WKWebView, resume AFTER creating & connecting MediaStreamSource
+      if (audioCtx.state !== 'running') {
+        try { await audioCtx.resume(); } catch {}
       }
 
       if (holoEngine) holoEngine.frameIntervalMs = 66;
-      const trackSettings = liveMicStream.getAudioTracks()[0]?.getSettings?.() || {};
+      const track = liveMicStream.getAudioTracks()[0];
+      const trackSettings = track?.getSettings?.() || {};
+      const mutedNote = track?.muted ? ' · mic muted by iOS' : '';
       state.isLiveMic = true;
       state.isPlayingAudio = true;
-      state.liveMicStatus = `Live · ${audioCtx.state} · EC:${trackSettings.echoCancellation ? 'on' : 'off'}`;
+      state.liveMicStatus = `Live (${audioCtx.state}${mutedNote}) · EC ${trackSettings.echoCancellation ? 'on' : 'off'}`;
     } catch (err) {
       if (holoEngine) holoEngine.frameIntervalMs = 32;
       state.isLiveMic = false;
@@ -1762,6 +1768,14 @@ function bindEvents() {
   window.addEventListener('pointerdown', firstGestureUnlock, { once: true, passive: true });
   window.addEventListener('touchend', firstGestureUnlock, { once: true, passive: true });
 
+  // Architectural splash screen: tap to enter or fade out gracefully after 1.6s
+  const splash = el('splash-screen');
+  if (splash) {
+    const hideSplash = () => splash.classList.add('splash-hide');
+    splash.onclick = hideSplash;
+    setTimeout(hideSplash, 1600);
+  }
+
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.onclick = () => switchTab(btn.dataset.tab);
   });
@@ -1997,6 +2011,7 @@ function bindEvents() {
   };
 
   if (el('btn-record-take')) el('btn-record-take').onclick = toggleTakeRecording;
+  if (el('btn-play-export-ir')) el('btn-play-export-ir').onclick = () => el('btn-export-wav')?.click();
   if (el('btn-dl-mixed')) el('btn-dl-mixed').onclick = () => downloadTakeStem('mixed');
   if (el('btn-dl-wet')) el('btn-dl-wet').onclick = () => downloadTakeStem('wet');
   if (el('btn-analysis-dl-mixed')) el('btn-analysis-dl-mixed').onclick = () => downloadTakeStem('mixed');

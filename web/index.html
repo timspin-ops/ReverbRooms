@@ -10,6 +10,22 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Architectural Splash Screen (auto-fades or tap to enter) -->
+  <div id="splash-screen" class="splash-screen" role="button" aria-label="Enter ReverbRooms">
+    <svg class="splash-art" viewBox="0 0 240 150" fill="none" aria-hidden="true">
+      <path d="M24 124 L24 72 Q24 18 120 18 Q216 18 216 72 L216 124" stroke="#1a1917" stroke-width="1.6"/>
+      <path d="M52 124 L52 76 Q52 34 120 34 Q188 34 188 76 L188 124" stroke="#b9b0a1" stroke-width="1" stroke-dasharray="3 4"/>
+      <line x1="12" y1="124" x2="228" y2="124" stroke="#1a1917" stroke-width="1.5"/>
+      <path class="splash-wave w1" d="M74 106 Q97 64 120 106 T166 106" stroke="#9c4221" stroke-width="1.5" fill="none"/>
+      <circle class="splash-wave w2" cx="120" cy="106" r="24" stroke="#9c4221" stroke-width="1.1" fill="none"/>
+      <circle class="splash-wave w3" cx="120" cy="106" r="44" stroke="#9c4221" stroke-width="0.9" fill="none"/>
+      <circle cx="120" cy="106" r="4.5" fill="#9c4221"/>
+    </svg>
+    <h1 class="splash-title">ReverbRooms</h1>
+    <p class="splash-sub">Architectural sound, standing waves &amp; real spaces — anywhere you stand.</p>
+    <span class="splash-hint">Tap to enter</span>
+  </div>
+
   <div class="app-shell">
     <!-- Editorial Masthead -->
     <header class="topbar">
@@ -351,12 +367,9 @@
           <div class="card-head">
             <div>
               <h2>Stand Inside &amp; Listen</h2>
-              <span class="muted-xs" id="standing-mode-desc">Sound and ears are in the exact same spot, as if you’re really standing there.</span>
+              <span class="muted-xs" id="standing-mode-desc">Your voice and ears share the same spot inside this space.</span>
             </div>
-            <div class="chip-row">
-              <button id="stand-same" class="chip selected" type="button">Standing There</button>
-              <button id="stand-separate" class="chip" type="button">Move Mic &amp; Speaker</button>
-            </div>
+            <span class="badge-flat">Standing There</span>
           </div>
 
           <div class="play-hero-row">
@@ -389,6 +402,19 @@
           <div id="file-player-bar" class="file-bar hidden">
             <span id="file-name" class="muted-xs"></span>
             <button id="btn-stop-audio" class="link-btn danger" type="button">Stop</button>
+          </div>
+
+          <hr class="divider" />
+          <div class="io-row">
+            <button id="btn-record-take" class="btn btn-take" type="button">Record Live Take</button>
+            <button id="btn-play-export-ir" class="btn btn-secondary" type="button">Share Space .WAV</button>
+          </div>
+          <div id="take-export-bar" class="save-bar hidden">
+            <div id="take-status-label" class="muted-xs">Recorded take ready — save or AirDrop via Share Sheet</div>
+            <div class="io-row">
+              <button id="btn-dl-mixed" class="btn-soft" type="button">Share Mixed .WAV</button>
+              <button id="btn-dl-wet" class="btn-soft" type="button">Share Wet .WAV</button>
+            </div>
           </div>
         </div>
 
@@ -454,11 +480,15 @@
         </div>
 
         <details id="live-pro-drawer" class="drawer">
-          <summary>Move Position, Stereo Width &amp; Record Take</summary>
+          <summary>Advanced: Spatial Position &amp; Stereo Width</summary>
           <div class="drawer-body">
             <div class="card-head">
-              <span class="muted-xs" id="floorplan-hint">Drag to move your position inside the space.</span>
+              <span class="muted-xs" id="floorplan-hint">Optional — drag to model a speaker talking from one side of the room while you listen from another.</span>
               <span id="live-state-pill" class="badge-flat">Idle</span>
+            </div>
+            <div class="chip-row">
+              <button id="stand-same" class="chip selected" type="button">Standing Together</button>
+              <button id="stand-separate" class="chip" type="button">Separate Source &amp; Listener</button>
             </div>
             <div class="dims-bar">
               <button id="seat-a" class="chip selected" type="button">Seat A</button>
@@ -481,14 +511,6 @@
               <span>Room Tone</span>
               <input id="sl-roomtone" type="range" min="0" max="1" step="0.01" value="0.35" />
               <span id="val-roomtone" class="mono">35%</span>
-            </div>
-            <button id="btn-record-take" class="btn btn-take" type="button">Record Live Take</button>
-            <div id="take-export-bar" class="save-bar hidden">
-              <div id="take-status-label" class="muted-xs">Recorded take ready</div>
-              <div class="io-row">
-                <button id="btn-dl-mixed" class="btn-soft" type="button">Mixed .WAV</button>
-                <button id="btn-dl-wet" class="btn-soft" type="button">Wet .WAV</button>
-              </div>
             </div>
           </div>
         </details>

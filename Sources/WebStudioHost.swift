@@ -129,8 +129,8 @@ final class WebServerController: ObservableObject {
         do {
             try session.setCategory(
                 .playAndRecord,
-                mode: .measurement,
-                options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowBluetooth, .mixWithOthers]
+                mode: .default,
+                options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowBluetooth]
             )
             try? session.setPreferredIOBufferDuration(0.015)
             try session.setActive(true)
@@ -156,7 +156,7 @@ struct WebStudioView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.uiDelegate = context.coordinator
         webView.isOpaque = false
-        let bg = UIColor(red: 0.04, green: 0.05, blue: 0.09, alpha: 1.0)
+        let bg = UIColor(red: 0.965, green: 0.953, blue: 0.933, alpha: 1.0)
         webView.backgroundColor = bg
         webView.scrollView.backgroundColor = bg
         webView.scrollView.bounces = false
@@ -230,15 +230,19 @@ struct WebStudioHostScreen: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.04, green: 0.05, blue: 0.09)
+            Color(red: 0.965, green: 0.953, blue: 0.933)
                 .ignoresSafeArea()
             if let url = server.serverURL {
                 WebStudioView(url: url)
                     .ignoresSafeArea()
             } else {
-                ProgressView("Starting Acoustic Studio…")
-                    .tint(Color(red: 0.15, green: 0.88, blue: 0.96))
-                    .foregroundStyle(.white)
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .tint(Color(red: 0.612, green: 0.259, blue: 0.129))
+                    Text("ReverbRooms")
+                        .font(.custom("Georgia", size: 22))
+                        .foregroundStyle(Color(red: 0.102, green: 0.098, blue: 0.090))
+                }
             }
         }
     }
