@@ -389,6 +389,25 @@
             </div>
           </div>
 
+          <!-- Live Acoustic Field right next to Speak Live (no scrolling required) -->
+          <div id="holo-stage-box" class="holo-stage holo-stage-inline">
+            <canvas id="holo-canvas" class="holo-canvas"></canvas>
+            <div class="holo-hud-top">
+              <span id="holo-telemetry" class="hud-chip">32x32</span>
+              <div class="hud-actions">
+                <button id="view-wave" class="hud-btn selected" type="button">Waves</button>
+                <button id="view-spectro" class="hud-btn" type="button">Spectrum</button>
+                <button id="spec-live" class="hud-btn selected hidden" type="button">Live</button>
+                <button id="spec-ir" class="hud-btn hidden" type="button">IR</button>
+                <button id="btn-pause-3d" class="hud-btn" type="button">Pause</button>
+                <button id="layer-orbit" class="hud-btn selected" type="button">Orbit</button>
+                <button id="btn-holo-reset" class="hud-btn" type="button">Reset</button>
+                <button id="btn-holo-fullscreen" class="hud-btn" type="button" title="Full-screen visual">Expand</button>
+              </div>
+            </div>
+            <div id="holo-axis-caption" class="holo-hud-bottom">Speak or play audio to watch live vibrations · Tap Expand for full screen</div>
+          </div>
+
           <div class="chip-row">
             <button id="mode-headphones" class="chip selected" type="button">Headphones</button>
             <button id="mode-speakers" class="chip" type="button">Speakers</button>
@@ -430,63 +449,37 @@
         </div>
 
         <!-- Mix & Decay + Resonances & Standing Waves -->
-        <div class="grid-2">
-          <div class="card">
-            <h2>Mix &amp; Decay</h2>
-            <div class="slider-row">
-              <span>Mix</span>
-              <input id="sl-wet" type="range" min="0" max="1" step="0.01" value="0.70" />
-              <span id="val-wet" class="mono">70%</span>
-            </div>
-            <div class="slider-row">
-              <span>Decay</span>
-              <input id="sl-decay" type="range" min="0.35" max="1.35" step="0.01" value="1.0" />
-              <span id="val-decay" class="mono">100%</span>
-            </div>
-            <div class="slider-row">
-              <span>Damping</span>
-              <input id="sl-damp" type="range" min="0" max="0.95" step="0.01" value="0.18" />
-              <span id="val-damp" class="mono">18%</span>
-            </div>
-            <hr class="divider" />
-            <div class="card-head">
-              <h3>Find Room Booms</h3>
-              <div class="chip-row">
-                <button id="ov-standing" class="chip" type="button">Standing Waves</button>
-                <button id="ov-resonance" class="chip" type="button">Resonances</button>
-              </div>
-            </div>
-            <p class="muted-xs" id="play-room-booms-note">Play a low tone to hear which bass notes build up inside this space. Full walk-in AR standing-wave scanning is available on rooms you record yourself.</p>
-            <div id="standing-quick-bar" class="mode-bar hidden">
-              <span class="label-sm">Boom Frequencies</span>
-              <div id="standing-quick-modes" class="chip-row"></div>
-              <button id="btn-quick-tone" class="btn-soft" type="button">Play Tone</button>
-              <div id="quick-tone-hint" class="muted-xs" style="width:100%;">Tap any frequency above, then Play Tone to hear how the room rings.</div>
+        <div class="card">
+          <h2>Mix &amp; Decay</h2>
+          <div class="slider-row">
+            <span>Mix</span>
+            <input id="sl-wet" type="range" min="0" max="1" step="0.01" value="0.70" />
+            <span id="val-wet" class="mono">70%</span>
+          </div>
+          <div class="slider-row">
+            <span>Decay</span>
+            <input id="sl-decay" type="range" min="0.35" max="1.35" step="0.01" value="1.0" />
+            <span id="val-decay" class="mono">100%</span>
+          </div>
+          <div class="slider-row">
+            <span>Damping</span>
+            <input id="sl-damp" type="range" min="0" max="0.95" step="0.01" value="0.18" />
+            <span id="val-damp" class="mono">18%</span>
+          </div>
+          <hr class="divider" />
+          <div class="card-head">
+            <h3>Find Room Booms</h3>
+            <div class="chip-row">
+              <button id="ov-standing" class="chip" type="button">Standing Waves</button>
+              <button id="ov-resonance" class="chip" type="button">Resonances</button>
             </div>
           </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h2>Acoustic Field</h2>
-              <div class="chip-row">
-                <button id="view-wave" class="chip selected" type="button">Waves</button>
-                <button id="view-spectro" class="chip" type="button">Spectrum</button>
-                <button id="spec-live" class="chip selected hidden" type="button">Live</button>
-                <button id="spec-ir" class="chip hidden" type="button">IR</button>
-              </div>
-            </div>
-            <div class="holo-stage">
-              <canvas id="holo-canvas" class="holo-canvas"></canvas>
-              <div class="holo-hud-top">
-                <span id="holo-telemetry" class="hud-chip">32x32</span>
-                <div class="hud-actions">
-                  <button id="btn-pause-3d" class="hud-btn" type="button">Pause</button>
-                  <button id="layer-orbit" class="hud-btn selected" type="button">Orbit</button>
-                  <button id="btn-holo-reset" class="hud-btn" type="button">Reset</button>
-                </div>
-              </div>
-              <div id="holo-axis-caption" class="holo-hud-bottom">Drag to orbit</div>
-            </div>
+          <p class="muted-xs" id="play-room-booms-note">Play a low tone to hear which bass notes build up inside this space. Full walk-in AR standing-wave scanning is available on rooms you record yourself.</p>
+          <div id="standing-quick-bar" class="mode-bar hidden">
+            <span class="label-sm">Boom Frequencies</span>
+            <div id="standing-quick-modes" class="chip-row"></div>
+            <button id="btn-quick-tone" class="btn-soft" type="button">Play Tone</button>
+            <div id="quick-tone-hint" class="muted-xs" style="width:100%;">Tap any frequency above, then Play Tone to hear how the room rings.</div>
           </div>
         </div>
 
@@ -653,6 +646,13 @@
             <button id="sig-ping" class="chip" type="button">Echo Ping</button>
             <button id="sig-transient" class="chip" type="button">Clap / Slate (Outdoor)</button>
           </div>
+          <label class="card-head" style="cursor:pointer;">
+            <div>
+              <strong style="font-size:0.88rem;">Full-Range Sweep (20 Hz)</strong>
+              <div class="muted-xs">Off = 40 Hz (best for pocket Bluetooth speakers). Turn on for large PA/party speakers or wired studio monitors.</div>
+            </div>
+            <input id="chk-full-range" type="checkbox" class="big-check" />
+          </label>
           <div class="label-sm">Room Dimensions (Visual Scaling &amp; Mode Hints)</div>
           <div class="dims-bar">
             <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
