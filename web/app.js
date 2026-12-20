@@ -25,6 +25,7 @@ const state = {
   selectedSpot: PRESET_SPOTS[0],
   walkDelaySec: 5,
   captureMode: 'sweep', // 'sweep' | 'ping'
+  fullRangeSweep: false, // false = 40..18000 Hz (Bluetooth), true = 20..20000 Hz (PA / Studio Monitors)
   compareMode: 'overlay', // 'overlay' | 'delta'
   autoGain: true,
   rigMode: 'iphone', // Default: Move iPhone (Speaker stays put)
@@ -757,7 +758,9 @@ async function runSweepCapture(isCalibration) {
       // Wait long enough to capture full room decays and distant outdoor echoes.
       const tailWait = isCalibration ? 0.8 : (state.spaceType === 'outdoor' ? 6.5 : 4.5);
       totalDur = sweepDur + tailWait;
-      const sRes = AcousticDSP.generateLogSweep(sr, sweepDur);
+      const sweepStart = state.fullRangeSweep ? 20 : 40;
+      const sweepEnd = state.fullRangeSweep ? 20000 : 18000;
+      const sRes = AcousticDSP.generateLogSweep(sr, sweepDur, sweepStart, sweepEnd);
       signal = sRes.sweep;
       inverse = sRes.inverse;
     }
@@ -2375,6 +2378,32 @@ function bindEvents() {
   };
 
   el('btn-holo-reset').onclick = () => { if (holoEngine) holoEngine.resetView(); };
+  const toggleHoloFullscreen = (forceOff = false) => {
+    const box = el('holo-stage-box');
+    const btn = el('btn-holo-fullscreen');
+    if (!box) return;
+    const next = forceOff ? false : !box.classList.contains('holo-fullscreen');
+    box.classList.toggle('holo-fullscreen', next);
+    if (btn) btn.textContent = next ? 'Done' : 'Expand';
+    try {
+      if (next && screen.orientation?.lock) screen.orientation.lock('landscape').catch(() => {});
+      else if (!next && screen.orientation?.unlock) screen.orientation.unlock();
+    } catch {}
+    setTimeout(() => { if (holoEngine && holoEngine.resize) holoEngine.resize(); }, 60);
+  };
+  if (el('btn-holo-fullscreen')) el('btn-holo-fullscreen').onclick = () => toggleHoloFullscreen(false);
+  if (el('holo-canvas')) el('holo-canvas').ondblclick = () => toggleHoloFullscreen(false);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && el('holo-stage-box')?.classList.contains('holo-fullscreen')) {
+      toggleHoloFullscreen(true);
+    }
+  });
+  if (el('chk-full-range')) {
+    el('chk-full-range').checked = Boolean(state.fullRangeSweep);
+    el('chk-full-range').onchange = (e) => {
+      state.fullRangeSweep = Boolean(e.target.checked);
+    };
+  }
 
   el('btn-export-wav').onclick = () => {
     const room = getSelectedRoom();

@@ -278,29 +278,83 @@ export function drawETCRadar(canvas, etcEnvelope, reflections) {
 
 export function drawFrequencyResonance(canvas, spectrumDb) {
   const { ctx, w, h } = setupCanvas(canvas);
-  const pad = 10, plotW = w - pad * 2, plotH = h - pad * 2;
+  ctx.fillStyle = '#1a1917';
+  ctx.fillRect(0, 0, w, h);
   if (!spectrumDb || spectrumDb.length < 2) return;
 
-  const grad = ctx.createLinearGradient(pad, 0, w - pad, 0);
-  grad.addColorStop(0, THEME.violet); grad.addColorStop(0.5, THEME.cyan); grad.addColorStop(1, THEME.mint);
+  const padL = 32, padR = 12, padT = 16, padB = 20;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const fMin = 30, fMax = 18000;
+  const freqToX = (f) => padL + (Math.log(f / fMin) / Math.log(fMax / fMin)) * plotW;
 
-  let maxIdx = 0;
-  ctx.beginPath();
-  spectrumDb.forEach((db, i) => {
-    if (db > spectrumDb[maxIdx]) maxIdx = i;
-    const x = pad + (i / (spectrumDb.length - 1)) * plotW;
-    const y = pad + (1 - Math.max(0, Math.min(1, (db + 80) / 80))) * plotH;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  // Horizontal dB gridlines (0, -20, -40, -60, -80 dB)
+  ctx.font = '500 9px ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  [0, -20, -40, -60, -80].forEach((db) => {
+    const y = padT + (1 - (db + 80) / 80) * plotH;
+    ctx.strokeStyle = 'rgba(246,243,238,0.08)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillStyle = 'rgba(246,243,238,0.48)';
+    ctx.fillText(`${db}`, padL - 5, y + 3);
   });
-  ctx.strokeStyle = grad;
-  ctx.lineWidth = 2.5;
-  ctx.lineCap = 'round';
+
+  // Vertical log frequency gridlines
+  ctx.textAlign = 'center';
+  [[50, '50'], [125, '125'], [250, '250'], [500, '500'], [1000, '1k'], [2000, '2k'], [4000, '4k'], [8000, '8k'], [16000, '16k']].forEach(([f, lbl]) => {
+    const x = freqToX(f);
+    if (x < padL || x > w - padR) return;
+    ctx.strokeStyle = 'rgba(246,243,238,0.07)';
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    ctx.fillStyle = 'rgba(246,243,238,0.52)';
+    ctx.fillText(lbl, x, h - 5);
+  });
+
+  // Area fill under high-resolution curve
+  let maxIdx = 0;
+  const pts = [];
+  for (let i = 0; i < spectrumDb.length; i++) {
+    const db = spectrumDb[i];
+    if (db > spectrumDb[maxIdx]) maxIdx = i;
+    const x = padL + (i / (spectrumDb.length - 1)) * plotW;
+    const y = padT + (1 - Math.max(0, Math.min(1, (db + 80) / 80))) * plotH;
+    pts.push([x, y]);
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], padT + plotH);
+  pts.forEach(([x, y]) => ctx.lineTo(x, y));
+  ctx.lineTo(pts[pts.length - 1][0], padT + plotH);
+  ctx.closePath();
+  const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+  areaGrad.addColorStop(0, 'rgba(217,130,91,0.34)');
+  areaGrad.addColorStop(1, 'rgba(26,25,23,0.04)');
+  ctx.fillStyle = areaGrad;
+  ctx.fill();
+
+  const lineGrad = ctx.createLinearGradient(padL, 0, w - padR, 0);
+  lineGrad.addColorStop(0, '#d9825b');
+  lineGrad.addColorStop(0.5, '#e8b86d');
+  lineGrad.addColorStop(1, '#66b894');
+
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.strokeStyle = lineGrad;
+  ctx.lineWidth = 1.9;
+  ctx.lineJoin = 'round';
   ctx.stroke();
 
-  const mx = pad + (maxIdx / (spectrumDb.length - 1)) * plotW;
-  const my = pad + (1 - Math.max(0, Math.min(1, (spectrumDb[maxIdx] + 80) / 80))) * plotH;
-  ctx.fillStyle = THEME.mint;
-  ctx.beginPath(); ctx.arc(mx, my, 4.5, 0, Math.PI * 2); ctx.fill();
+  // Peak marker & exact frequency label
+  const peakFreq = fMin * Math.pow(fMax / fMin, maxIdx / Math.max(1, spectrumDb.length - 1));
+  const peakLabel = peakFreq >= 1000 ? `${(peakFreq / 1000).toFixed(2)} kHz` : `${Math.round(peakFreq)} Hz`;
+  const [mx, my] = pts[maxIdx];
+  ctx.fillStyle = '#e8b86d';
+  ctx.beginPath(); ctx.arc(mx, my, 3.8, 0, Math.PI * 2); ctx.fill();
+  ctx.font = '600 9.5px ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(246,243,238,0.85)';
+  ctx.fillText(`Peak ${peakLabel} · ${spectrumDb.length} bands (32k FFT)`, w - padR, padT - 4);
 }
 
 function wallIntersection(mirror, listener, wallIdx, w, h) {
