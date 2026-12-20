@@ -2012,6 +2012,29 @@ function bindEvents() {
 
   if (el('btn-record-take')) el('btn-record-take').onclick = toggleTakeRecording;
   if (el('btn-play-export-ir')) el('btn-play-export-ir').onclick = () => el('btn-export-wav')?.click();
+  const launchAR = () => {
+    const room = getSelectedRoom();
+    if (!room) return;
+    const d = getRoomDims(room);
+    const rt = room.positions?.length
+      ? room.positions.reduce((a, p) => a + p.rt60, 0) / room.positions.length
+      : (room._preset?.rt60Mid || 1.0);
+    if (window.webkit?.messageHandlers?.openAR) {
+      window.webkit.messageHandlers.openAR.postMessage({
+        id: String(room.id || 'default-room'),
+        name: String(room.name || 'Space'),
+        l: Number(d.l) || 5.0,
+        w: Number(d.w) || 4.0,
+        h: Number(d.h) || 2.8,
+        geometry: String(getSpaceGeometry(room)),
+        rt60: Number(rt) || 1.0
+      });
+    } else {
+      alert('View in AR opens on the iPhone app using ARKit.');
+    }
+  };
+  if (el('btn-open-ar-live')) el('btn-open-ar-live').onclick = launchAR;
+  if (el('btn-open-ar-analysis')) el('btn-open-ar-analysis').onclick = launchAR;
   if (el('btn-dl-mixed')) el('btn-dl-mixed').onclick = () => downloadTakeStem('mixed');
   if (el('btn-dl-wet')) el('btn-dl-wet').onclick = () => downloadTakeStem('wet');
   if (el('btn-analysis-dl-mixed')) el('btn-analysis-dl-mixed').onclick = () => downloadTakeStem('mixed');

@@ -32,6 +32,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSMicrophoneUsageDescription: ReverbRooms uses the iPhone microphone to calibrate your speaker and measure room acoustics.
+        NSCameraUsageDescription: ReverbRooms uses the camera to show standing waves and room resonances in augmented reality.
         NSBluetoothAlwaysUsageDescription: ReverbRooms connects to your Bluetooth speaker to play acoustic test sweeps.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

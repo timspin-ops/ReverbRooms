@@ -142,9 +142,10 @@ final class WebServerController: ObservableObject {
 
 struct WebStudioView: UIViewRepresentable {
     let url: URL
+    let onOpenAR: (ARRoomConfig) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(onOpenAR: onOpenAR)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -152,6 +153,7 @@ struct WebStudioView: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(context.coordinator, name: "shareWav")
+        config.userContentController.add(context.coordinator, name: "openAR")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.uiDelegate = context.coordinator
@@ -173,6 +175,11 @@ struct WebStudioView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKUIDelegate, WKScriptMessageHandler {
         var loadedURL: URL?
+        let onOpenAR: (ARRoomConfig) -> Void
+
+        init(onOpenAR: @escaping (ARRoomConfig) -> Void) {
+            self.onOpenAR = onOpenAR
+        }
 
         @available(iOS 15.0, *)
         func webView(
@@ -186,6 +193,21 @@ struct WebStudioView: UIViewRepresentable {
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == "openAR", let dict = message.body as? [String: Any] {
+                let cfg = ARRoomConfig(
+                    id: (dict["id"] as? String) ?? "default-room",
+                    name: (dict["name"] as? String) ?? "Space",
+                    lengthM: (dict["l"] as? Double) ?? 5.0,
+                    widthM: (dict["w"] as? Double) ?? 4.0,
+                    heightM: (dict["h"] as? Double) ?? 2.8,
+                    geometry: (dict["geometry"] as? String) ?? "room",
+                    rt60: (dict["rt60"] as? Double) ?? 1.0
+                )
+                Task { @MainActor in
+                    onOpenAR(cfg)
+                }
+                return
+            }
             guard message.name == "shareWav",
                   let dict = message.body as? [String: Any],
                   let b64 = dict["base64"] as? String,
@@ -227,14 +249,17 @@ struct WebStudioView: UIViewRepresentable {
 
 struct WebStudioHostScreen: View {
     @StateObject private var server = WebServerController()
+    @State private var arRoom: ARRoomConfig?
 
     var body: some View {
         ZStack {
             Color(red: 0.965, green: 0.953, blue: 0.933)
                 .ignoresSafeArea()
             if let url = server.serverURL {
-                WebStudioView(url: url)
-                    .ignoresSafeArea()
+                WebStudioView(url: url) { cfg in
+                    arRoom = cfg
+                }
+                .ignoresSafeArea()
             } else {
                 VStack(spacing: 12) {
                     ProgressView()
@@ -244,6 +269,9 @@ struct WebStudioHostScreen: View {
                         .foregroundStyle(Color(red: 0.102, green: 0.098, blue: 0.090))
                 }
             }
+        }
+        .fullScreenCover(item: $arRoom) { cfg in
+            ARStandingWaveScreen(config: cfg)
         }
     }
 }
