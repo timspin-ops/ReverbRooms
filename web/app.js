@@ -1615,7 +1615,7 @@ function renderUI() {
   if (el('live-room-rt-stat')) el('live-room-rt-stat').textContent = `${avgRoomRT}s`;
   if (el('live-room-size')) {
     const d = getRoomDims(room);
-    el('live-room-size').textContent = `${d.l.toFixed(1)}x${d.w.toFixed(1)}x${d.h.toFixed(1)}m`;
+    el('live-room-size').textContent = `${room?.dimsEstimated ? '~' : ''}${d.l.toFixed(1)}x${d.w.toFixed(1)}x${d.h.toFixed(1)}m`;
   }
   if (el('live-room-char')) el('live-room-char').textContent = room?.acousticTag || '—';
   if (el('btn-room-on')) el('btn-room-on').classList.toggle('selected', !state.roomBypass);
@@ -1836,7 +1836,7 @@ function renderUI() {
           : (pos.rt60 > 0.75
             ? `Lively room (${pos.rt60.toFixed(2)}s decay) — a thick rug plus absorption at first side-wall reflection points will tighten speech and music clarity.`
             : `Well-controlled decay (${pos.rt60.toFixed(2)}s). Keep speakers symmetrical and avoid sitting dead-center (${(d.l * 0.5).toFixed(2)} m).`);
-        if (coachBadge) coachBadge.textContent = room.isDemo ? 'Dim. Estimate' : 'From Your Room';
+        if (coachBadge) coachBadge.textContent = room.isDemo ? 'Dim. Estimate' : (room.dimsEstimated ? 'Est. from Echo' : 'From Your Room');
         coachEl.innerHTML = `
           <p class="muted-sm"><b>Best Listener Spot:</b> Sit ~<b>${listenerDist} m</b> from the front wall (38% of room length) to avoid the dead-center bass null.</p>
           <p class="muted-sm"><b>Best Speaker Placement:</b> Start ~<b>${speakerDist} m</b> out from the front wall and ~<b>${sideClear} m</b> from side walls (keep out of corners).</p>
@@ -2063,6 +2063,141 @@ function bindEvents() {
     resetCaptureSession();
     switchTab('capture');
   };
+  if (el('btn-home-quick-capture')) el('btn-home-quick-capture').onclick = () => {
+    switchTab('capture');
+    el('quick-capture-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  async function runQuickCapture(mode) {
+    if (state.isRecording) return;
+    stopResonanceTuner();
+    unlockAudioSync();
+    const statusEl = el('quick-capture-status');
+    const setQuickStatus = (msg) => { if (statusEl) statusEl.textContent = msg; state.status = msg; };
+
+    state.isRecording = true;
+    if (el('btn-quick-clap')) el('btn-quick-clap').disabled = true;
+    if (el('btn-quick-phone-sweep')) el('btn-quick-phone-sweep').disabled = true;
+
+    try {
+      await ensureWorklet();
+      const sr = audioCtx.sampleRate;
+      const stream = await getRawMicStream(false);
+      const micSrc = audioCtx.createMediaStreamSource(stream);
+      const recNode = new AudioWorkletNode(audioCtx, 'recorder-worklet');
+      micSrc.connect(recNode);
+
+      const isClap = mode === 'clap';
+      const chunks = [];
+      recNode.port.onmessage = (e) => {
+        chunks.push(e.data);
+        const vis = AcousticDSP.extractLiveVisuals(e.data);
+        state.level = vis.rms; state.waveform = vis.wave; state.spectrum = vis.bars;
+      };
+
+      let totalDur;
+      let inverse = null;
+      if (isClap) {
+        totalDur = 5.5;
+        setQuickStatus('Listening — clap firmly once now (5.5s window)…');
+      } else {
+        const sweepDur = 2.0;
+        totalDur = sweepDur + 3.5;
+        // Tuned 220 Hz..16 kHz specifically for iPhone internal speaker clarity (no distortion)
+        const sRes = AcousticDSP.generateLogSweep(sr, sweepDur, 220, 16000);
+        inverse = sRes.inverse;
+        setQuickStatus('Playing quick sweep from iPhone speaker… hold still!');
+        const sigBuf = audioCtx.createBuffer(1, sRes.sweep.length, sr);
+        sigBuf.copyToChannel(sRes.sweep, 0);
+        const playSrc = audioCtx.createBufferSource();
+        const g = audioCtx.createGain();
+        g.gain.value = 0.72;
+        playSrc.buffer = sigBuf;
+        playSrc.connect(g);
+        g.connect(audioCtx.destination);
+        playSrc.start();
+      }
+
+      const startMs = performance.now();
+      await new Promise((resolve) => {
+        const timer = setInterval(() => {
+          const elapsed = (performance.now() - startMs) / 1000;
+          const pct = Math.min(100, Math.round((elapsed / totalDur) * 100));
+          if (statusEl) {
+            statusEl.textContent = isClap
+              ? `Listening — clap firmly once now… ${pct}%`
+              : `Recording iPhone sweep… ${pct}%`;
+          }
+          if (elapsed >= totalDur) { clearInterval(timer); resolve(); }
+        }, 120);
+      });
+
+      micSrc.disconnect(); recNode.disconnect();
+      stream.getTracks().forEach((t) => t.stop());
+
+      setQuickStatus('Analyzing room echo…');
+      const totalLen = chunks.reduce((a, c) => a + c.length, 0);
+      const recorded = new Float32Array(totalLen);
+      let off = 0;
+      for (const c of chunks) { recorded.set(c, off); off += c.length; }
+
+      const isOutdoor = state.spaceType === 'outdoor';
+      const ir = isClap
+        ? AcousticDSP.extractTransientIR(recorded, sr, isOutdoor)
+        : AcousticDSP.deconvolve(recorded, inverse, sr);
+      const analysis = AcousticDSP.analyze(ir, sr);
+      const estDims = AcousticDSP.estimateRoomDimensions(analysis, isOutdoor);
+
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const roomName = `${isClap ? 'Quick Clap' : 'Quick Scan'} · ${hh}:${mm}`;
+      const newRoom = {
+        id: uid(),
+        name: roomName,
+        sampleRate: sr,
+        spaceType: isOutdoor ? 'outdoor' : 'indoor',
+        geometry: isOutdoor ? 'canyon' : 'room',
+        provenance: isClap
+          ? `Quick Hand-Clap · ${analysis.rt60.toFixed(2)}s RT60 · Est. ${estDims.l}×${estDims.w}×${estDims.h}m`
+          : `Quick Phone Sweep · ${analysis.rt60.toFixed(2)}s RT60 · Est. ${estDims.l}×${estDims.w}×${estDims.h}m`,
+        dims: { l: estDims.l, w: estDims.w, h: estDims.h },
+        dimsEstimated: true,
+        speakerX: 0.5, speakerY: 0.5,
+        seatAX: 0.5, seatAY: 0.5,
+        seatBX: 0.78, seatBY: 0.78,
+        listenerX: 0.5, listenerY: 0.5,
+        roomToneSamples: null,
+        acousticTag: analysis.acousticTag,
+        isDemo: false,
+        positions: [{
+          name: isClap ? 'Clap' : 'Phone',
+          x: 0.5, y: 0.5, z: 0.45,
+          irLeft: ir, irRight: ir.slice(),
+          irSamples: Array.from(ir),
+          ...analysis
+        }]
+      };
+      state.rooms.unshift(newRoom);
+      state.selectedRoomId = newRoom.id;
+      saveStore();
+      syncConvolverIR();
+      setQuickStatus(`Saved "${roomName}" (${analysis.rt60.toFixed(2)}s) — opening Play!`);
+      state.isRecording = false;
+      if (el('btn-quick-clap')) el('btn-quick-clap').disabled = false;
+      if (el('btn-quick-phone-sweep')) el('btn-quick-phone-sweep').disabled = false;
+      switchTab('live');
+      return;
+    } catch (err) {
+      setQuickStatus(`Capture error: ${err.message || err}`);
+      state.isRecording = false;
+      if (el('btn-quick-clap')) el('btn-quick-clap').disabled = false;
+      if (el('btn-quick-phone-sweep')) el('btn-quick-phone-sweep').disabled = false;
+      renderUI();
+    }
+  }
+  if (el('btn-quick-clap')) el('btn-quick-clap').onclick = () => runQuickCapture('clap');
+  if (el('btn-quick-phone-sweep')) el('btn-quick-phone-sweep').onclick = () => runQuickCapture('sweep');
   if (el('btn-delete-selected-space')) el('btn-delete-selected-space').onclick = () => {
     const room = getSelectedRoom();
     if (!room || room.isDemo) return;

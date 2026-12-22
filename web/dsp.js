@@ -1522,10 +1522,57 @@ export const AcousticDSP = (() => {
     return ir;
   }
 
+  function estimateRoomDimensions(analysis, isOutdoor = false) {
+    const rt = Math.max(0.12, Math.min(12.0, analysis?.rt60 || 0.6));
+    const refs = (analysis?.reflections || []).map((r) => r.distanceMeters).filter((d) => Number.isFinite(d) && d > 1.2).sort((a, b) => a - b);
+
+    if (isOutdoor) {
+      const far = refs.length ? refs[refs.length - 1] : rt * 16.0;
+      const span = Math.max(12.0, Math.min(80.0, far * 0.55));
+      return {
+        l: Number(span.toFixed(1)),
+        w: Number((span * 0.72).toFixed(1)),
+        h: Number(Math.max(8.0, Math.min(50.0, span * 0.45)).toFixed(1)),
+        confidence: refs.length ? 'echo' : 'decay'
+      };
+    }
+
+    // Rough decay-based characteristic length fallback (higher RT60 typically implies larger volume)
+    const rtScale = Math.max(2.4, Math.min(38.0, 2.2 + Math.pow(rt, 1.32) * 5.2));
+    if (refs.length >= 2) {
+      // Strongest early reflection paths approximate wall-to-wall round-trip spans near center.
+      // Weight early echo timing heavily so small reflective rooms (like tiled bathrooms) aren't overestimated.
+      const d0 = refs[0];
+      const d1 = refs[1];
+      const d2 = refs[2] ?? d1 * 1.18;
+      const rawL = (d2 * 0.85 + rtScale * 0.15);
+      const rawW = (d1 * 0.85 + rtScale * 0.15);
+      const rawH = Math.min(rawW * 0.92, Math.max(2.3, d0 * 0.65 + (rt > 1.8 ? rt * 1.4 : 0.35)));
+      const l = Math.max(2.2, Math.min(48.0, Math.max(rawL, rawW)));
+      const w = Math.max(1.8, Math.min(l, Math.min(rawL, rawW)));
+      const h = Math.max(2.2, Math.min(22.0, rawH));
+      return {
+        l: Number(l.toFixed(1)),
+        w: Number(w.toFixed(1)),
+        h: Number(h.toFixed(1)),
+        confidence: 'echo+decay'
+      };
+    }
+    const l = Math.max(2.4, Math.min(42.0, rtScale));
+    const w = Math.max(2.0, Math.min(32.0, l * 0.76));
+    const h = Math.max(2.3, Math.min(18.0, Math.min(3.2 + rt * 1.35, w * 0.85)));
+    return {
+      l: Number(l.toFixed(1)),
+      w: Number(w.toFixed(1)),
+      h: Number(h.toFixed(1)),
+      confidence: 'decay'
+    };
+  }
+
   return {
     generateLogSweep, deconvolve, applyCalibration, analyze, classifyTag,
     generatePingBurst, extractPingIR, extractTransientIR, resampleBuffer, detectRoomResonances,
-    computeRoomModes, measureSpotPressuresAtFreq,
+    computeRoomModes, measureSpotPressuresAtFreq, estimateRoomDimensions,
     interpolateStereoIR, synthesizeStereoRoomIR, synthesizeAudition,
     encodeWAV, extractLiveVisuals, computeIRSpectrogram
   };

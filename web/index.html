@@ -59,6 +59,9 @@
             <button id="btn-go-play" class="btn btn-primary" type="button">Play in a Space</button>
             <button id="btn-go-capture" class="btn btn-secondary" type="button">Record a Room</button>
           </div>
+          <div style="margin-top:4px;">
+            <button id="btn-home-quick-capture" class="link-btn" type="button" style="font-size:0.88rem;color:var(--accent);font-weight:600;">No speaker handy? Quick Capture with a hand clap →</button>
+          </div>
         </div>
 
         <div class="section-rule">
@@ -125,6 +128,19 @@
 
       <!-- ═══ TAB 2: RECORD (5-PAGE GUIDED WIZARD) ═══ -->
       <section id="tab-capture" class="tab-panel">
+        <div class="card" id="quick-capture-card" style="border-left:3px solid var(--accent);">
+          <div class="card-head">
+            <div>
+              <h3 style="margin:0;">Quick Capture (No Speaker Needed)</h3>
+              <p class="muted-xs" id="quick-capture-status" style="margin-top:2px;">Just walking around? Capture a room in 5 seconds with a sharp hand clap (best) or your iPhone’s built-in speaker, then play it back right away.</p>
+            </div>
+          </div>
+          <div class="io-row">
+            <button id="btn-quick-clap" class="btn btn-primary" type="button">Hand Clap (Best)</button>
+            <button id="btn-quick-phone-sweep" class="btn btn-secondary" type="button">Phone Sweep</button>
+          </div>
+        </div>
+
         <div class="wizard-bar">
           <div class="wizard-meta">
             <strong id="wizard-step-label">Step 1 of 5 · Setup</strong>
