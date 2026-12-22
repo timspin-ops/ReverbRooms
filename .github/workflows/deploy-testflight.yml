@@ -109,9 +109,9 @@ jobs:
               print("::error::No Xcode 26+ installation found on this runner.")
               sys.exit(1)
 
-          default_cands = [c for c in candidates if c["is_default"]]
-          other_cands = sorted([c for c in candidates if not c["is_default"]], key=lambda c: c["ver"], reverse=True)
-          ordered = default_cands + other_cands
+          # Always prefer the newest Xcode version (e.g., Xcode 27+ for iOS 27 SDK requirement)
+          # instead of sticking with an older default symlink (like Xcode 26.5).
+          ordered = sorted(candidates, key=lambda c: (c["ver"], 1 if c["is_default"] else 0), reverse=True)
 
           ready_choice = None
           print("Inspected Xcode 26+ candidates:")

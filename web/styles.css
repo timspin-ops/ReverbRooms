@@ -613,6 +613,28 @@ html, body {
 /* ── Typography & Utility ───────────────────────────────── */
 .muted-sm { color: var(--ink-2); font-size: 0.94rem; margin: 0; line-height: 1.56; }
 .muted-xs { color: var(--ink-2); font-size: 0.85rem; line-height: 1.48; opacity: 0.88; }
+.compass-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 6px 0;
+}
+.compass-svg {
+  width: 248px;
+  height: 248px;
+  max-width: 100%;
+}
+.clap-arc {
+  transition: stroke 0.28s ease, stroke-width 0.28s ease;
+}
+.clap-arc.active {
+  stroke: var(--accent);
+  stroke-width: 12;
+}
+.clap-arc.done {
+  stroke: var(--ok);
+  stroke-width: 11;
+}
 .label-sm {
   font-family: var(--font-mono);
   font-size: 0.69rem;

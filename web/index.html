@@ -59,9 +59,6 @@
             <button id="btn-go-play" class="btn btn-primary" type="button">Play in a Space</button>
             <button id="btn-go-capture" class="btn btn-secondary" type="button">Record a Room</button>
           </div>
-          <div style="margin-top:4px;">
-            <button id="btn-home-quick-capture" class="link-btn" type="button" style="font-size:0.88rem;color:var(--accent);font-weight:600;">No speaker handy? Quick Capture with a hand clap →</button>
-          </div>
         </div>
 
         <div class="section-rule">
@@ -126,25 +123,80 @@
         </details>
       </section>
 
-      <!-- ═══ TAB 2: RECORD (5-PAGE GUIDED WIZARD) ═══ -->
+      <!-- ═══ TAB 2: RECORD (UNIFIED CHOOSER -> QUICK CAPTURE OR FULL SCAN) ═══ -->
       <section id="tab-capture" class="tab-panel">
-        <div class="card" id="quick-capture-card" style="border-left:3px solid var(--accent);">
-          <div class="card-head">
-            <div>
-              <h3 style="margin:0;">Quick Capture (No Speaker Needed)</h3>
-              <p class="muted-xs" id="quick-capture-status" style="margin-top:2px;">Just walking around? Capture a room in 5 seconds with a sharp hand clap (best) or your iPhone’s built-in speaker, then play it back right away.</p>
-            </div>
+        <!-- SINGLE ENTRY POINT: Choose Quick Capture vs Full Scan -->
+        <div id="cap-mode-chooser" class="card">
+          <div class="step-lead">
+            <span class="step-kicker">Record a Space</span>
+            <h2>How do you want to capture?</h2>
+            <p>Start with a quick hand-clap anywhere you’re standing, or run the full calibrated scan with a Bluetooth speaker for studio-grade bass accuracy.</p>
           </div>
-          <div class="io-row">
-            <button id="btn-quick-clap" class="btn btn-primary" type="button">Hand Clap (Best)</button>
-            <button id="btn-quick-phone-sweep" class="btn btn-secondary" type="button">Phone Sweep</button>
+          <div class="choice-pair">
+            <button id="btn-choose-quick" class="choice-card selected" type="button">
+              <strong>Quick Capture (Just iPhone)</strong>
+              <span>No speaker needed. Rotate &amp; clap 4× in the middle of the room, or run a 2s phone sweep.</span>
+            </button>
+            <button id="btn-choose-full" class="choice-card" type="button">
+              <strong>Full Scan (Bluetooth Speaker)</strong>
+              <span>Guided 5-step calibrated capture for deep bass booms, true room tone &amp; walk-in AR.</span>
+            </button>
           </div>
         </div>
 
+        <!-- BRANCH A: QUICK CAPTURE (360° ROTATE & CLAP + PHONE SWEEP) -->
+        <div id="cap-branch-quick" class="card hidden">
+          <div class="card-head">
+            <div class="step-lead">
+              <span class="step-kicker">Quick Capture · No Speaker Needed</span>
+              <h2>Stand in the Middle &amp; Clap</h2>
+            </div>
+            <button id="btn-quick-back" class="btn-ghost" type="button">← Back</button>
+          </div>
+
+          <div id="quick-capture-status" class="instruction-box">
+            Tap <b>Start 360° Clap</b>, stand near the center of the room, and clap once facing each direction as the compass lights up.
+          </div>
+
+          <!-- Architectural Editorial 360° Compass Visualizer -->
+          <div class="compass-stage">
+            <svg id="clap-compass-svg" class="compass-svg" viewBox="0 0 260 260" aria-label="360 degree clap capture compass">
+              <!-- Outer hairline ring -->
+              <circle cx="130" cy="130" r="102" fill="none" stroke="#d8d1c5" stroke-width="1.2" stroke-dasharray="3 4"/>
+              <circle cx="130" cy="130" r="72" fill="none" stroke="#d8d1c5" stroke-width="1"/>
+              <!-- Quadrant arcs: Front (0), Right (90), Back (180), Left (270) -->
+              <path id="clap-arc-0" class="clap-arc" d="M74 44 A102 102 0 0 1 186 44" fill="none" stroke="#d8d1c5" stroke-width="10" stroke-linecap="round"/>
+              <path id="clap-arc-1" class="clap-arc" d="M216 74 A102 102 0 0 1 216 186" fill="none" stroke="#d8d1c5" stroke-width="10" stroke-linecap="round"/>
+              <path id="clap-arc-2" class="clap-arc" d="M186 216 A102 102 0 0 1 74 216" fill="none" stroke="#d8d1c5" stroke-width="10" stroke-linecap="round"/>
+              <path id="clap-arc-3" class="clap-arc" d="M44 186 A102 102 0 0 1 44 74" fill="none" stroke="#d8d1c5" stroke-width="10" stroke-linecap="round"/>
+              <!-- Direction labels -->
+              <text x="130" y="18" fill="#6e675c" font-size="11" font-family="monospace" text-anchor="middle">FRONT · 0°</text>
+              <text x="243" y="134" fill="#6e675c" font-size="10" font-family="monospace" text-anchor="end">90°</text>
+              <text x="130" y="250" fill="#6e675c" font-size="11" font-family="monospace" text-anchor="middle">BACK · 180°</text>
+              <text x="17" y="134" fill="#6e675c" font-size="10" font-family="monospace" text-anchor="start">270°</text>
+              <!-- Center live mic pulse ring -->
+              <circle id="clap-mic-ring" cx="130" cy="130" r="32" fill="rgba(156,66,33,0.12)" stroke="#9c4221" stroke-width="2"/>
+              <text id="clap-compass-count" x="130" y="128" fill="#1a1917" font-size="22" font-family="serif" font-weight="500" text-anchor="middle">0 / 4</text>
+              <text id="clap-compass-label" x="130" y="146" fill="#6e675c" font-size="9.5" font-family="monospace" text-anchor="middle">READY</text>
+            </svg>
+          </div>
+
+          <div class="io-row">
+            <button id="btn-quick-clap" class="btn btn-primary" type="button">Start 360° Clap</button>
+            <button id="btn-quick-phone-sweep" class="btn btn-secondary" type="button">2s Phone Sweep</button>
+          </div>
+          <p class="muted-xs" style="text-align:center;">Tip: Also try clapping once pointing up toward the ceiling after finishing the 4 sides for better vertical echo balance.</p>
+        </div>
+
+        <!-- BRANCH B: FULL 5-STEP CALIBRATED WIZARD -->
+        <div id="cap-branch-full" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
         <div class="wizard-bar">
           <div class="wizard-meta">
             <strong id="wizard-step-label">Step 1 of 5 · Setup</strong>
-            <button id="btn-reset-capture" class="link-btn" type="button">Start Over</button>
+            <div style="display:flex;gap:12px;align-items:center;">
+              <button id="btn-full-back" class="link-btn" type="button">← Switch Mode</button>
+              <button id="btn-reset-capture" class="link-btn" type="button">Start Over</button>
+            </div>
           </div>
           <div class="wizard-track" role="tablist" aria-label="Recording steps">
             <button class="wizard-seg active" data-cap-step="1" aria-label="Step 1 Setup" type="button"></button>
@@ -356,6 +408,7 @@
             <span></span>
           </div>
         </div>
+        </div><!-- /cap-branch-full -->
       </section>
 
       <!-- ═══ TAB 3: PLAY LIVE (STANDING INSIDE THE SPACE) ═══ -->

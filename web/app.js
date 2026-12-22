@@ -2059,54 +2059,151 @@ function bindEvents() {
     switchTab('live');
   };
   if (el('btn-go-analysis')) el('btn-go-analysis').onclick = () => switchTab('analysis');
+  const showCaptureBranch = (branch) => {
+    // branch: 'chooser' | 'quick' | 'full'
+    el('cap-mode-chooser')?.classList.toggle('hidden', branch !== 'chooser');
+    el('cap-branch-quick')?.classList.toggle('hidden', branch !== 'quick');
+    el('cap-branch-full')?.classList.toggle('hidden', branch !== 'full');
+  };
   if (el('btn-go-capture')) el('btn-go-capture').onclick = () => {
     resetCaptureSession();
+    showCaptureBranch('chooser');
     switchTab('capture');
   };
-  if (el('btn-home-quick-capture')) el('btn-home-quick-capture').onclick = () => {
-    switchTab('capture');
-    el('quick-capture-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (el('btn-choose-quick')) el('btn-choose-quick').onclick = () => {
+    showCaptureBranch('quick');
+    [0, 1, 2, 3].forEach((i) => el(`clap-arc-${i}`)?.classList.remove('active', 'done'));
+    if (el('clap-compass-count')) el('clap-compass-count').textContent = '0 / 4';
+    if (el('clap-compass-label')) el('clap-compass-label').textContent = 'READY';
   };
+  if (el('btn-choose-full')) el('btn-choose-full').onclick = () => {
+    showCaptureBranch('full');
+    setCaptureStep(1);
+  };
+  if (el('btn-quick-back')) el('btn-quick-back').onclick = () => showCaptureBranch('chooser');
+  if (el('btn-full-back')) el('btn-full-back').onclick = () => showCaptureBranch('chooser');
 
   async function runQuickCapture(mode) {
     if (state.isRecording) return;
     stopResonanceTuner();
     unlockAudioSync();
     const statusEl = el('quick-capture-status');
-    const setQuickStatus = (msg) => { if (statusEl) statusEl.textContent = msg; state.status = msg; };
+    const setQuickStatus = (msg) => { if (statusEl) statusEl.innerHTML = msg; state.status = msg; };
+    const countEl = el('clap-compass-count');
+    const labelEl = el('clap-compass-label');
+    const ringEl = el('clap-mic-ring');
 
     state.isRecording = true;
     if (el('btn-quick-clap')) el('btn-quick-clap').disabled = true;
     if (el('btn-quick-phone-sweep')) el('btn-quick-phone-sweep').disabled = true;
 
+    let stream = null, micSrc = null, recNode = null, silentSink = null;
     try {
       await ensureWorklet();
+      if (audioCtx.state !== 'running') await audioCtx.resume();
       const sr = audioCtx.sampleRate;
-      const stream = await getRawMicStream(false);
-      const micSrc = audioCtx.createMediaStreamSource(stream);
-      const recNode = new AudioWorkletNode(audioCtx, 'recorder-worklet');
+      stream = await getRawMicStream(false);
+      micSrc = audioCtx.createMediaStreamSource(stream);
+      // MUST use 'recorder-processor' (matching recorder-worklet.js) + 0-gain sink for iOS WebKit!
+      recNode = new AudioWorkletNode(audioCtx, 'recorder-processor');
+      silentSink = audioCtx.createGain();
+      silentSink.gain.value = 0;
       micSrc.connect(recNode);
+      recNode.connect(silentSink);
+      silentSink.connect(audioCtx.destination);
 
       const isClap = mode === 'clap';
-      const chunks = [];
-      recNode.port.onmessage = (e) => {
-        chunks.push(e.data);
-        const vis = AcousticDSP.extractLiveVisuals(e.data);
-        state.level = vis.rms; state.waveform = vis.wave; state.spectrum = vis.bars;
-      };
+      let ir;
+      const isOutdoor = state.spaceType === 'outdoor';
 
-      let totalDur;
-      let inverse = null;
       if (isClap) {
-        totalDur = 5.5;
-        setQuickStatus('Listening — clap firmly once now (5.5s window)…');
+        const dirs = ['FRONT · 0°', 'RIGHT · 90°', 'BACK · 180°', 'LEFT · 270°'];
+        const capturedIRs = [];
+        let liveChunks = [];
+        let livePeak = 0;
+        let lastFramePeak = 0;
+        recNode.port.onmessage = (e) => {
+          liveChunks.push(e.data);
+          let p = 0;
+          for (let i = 0; i < e.data.length; i++) {
+            const v = Math.abs(e.data[i]);
+            if (v > p) p = v;
+          }
+          lastFramePeak = p;
+          if (p > livePeak) livePeak = p;
+          if (ringEl) {
+            const r = 32 + Math.min(26, p * 44);
+            ringEl.setAttribute('r', r.toFixed(1));
+          }
+        };
+
+        for (let d = 0; d < 4; d++) {
+          [0, 1, 2, 3].forEach((i) => {
+            const arc = el(`clap-arc-${i}`);
+            if (!arc) return;
+            arc.classList.toggle('done', i < d);
+            arc.classList.toggle('active', i === d);
+          });
+          if (countEl) countEl.textContent = `${d} / 4`;
+          if (labelEl) labelEl.textContent = `CLAP ${d + 1}`;
+          setQuickStatus(`<b>Face ${dirs[d]}</b> and clap firmly once — listening…`);
+
+          liveChunks = [];
+          livePeak = 0;
+          // Wait up to 9s for a crisp clap peak, then record 2.2s decay tail
+          const waitStart = performance.now();
+          let clapDetectedAt = 0;
+          await new Promise((resolve) => {
+            const timer = setInterval(() => {
+              const now = performance.now();
+              if (!clapDetectedAt && lastFramePeak > 0.18 && (now - waitStart) > 250) {
+                clapDetectedAt = now;
+                if (labelEl) labelEl.textContent = 'ECHO…';
+                setQuickStatus(`Got it! Hold still while <b>${dirs[d]}</b> echo decays…`);
+              }
+              if (clapDetectedAt && (now - clapDetectedAt) >= 2200) {
+                clearInterval(timer); resolve();
+              } else if (!clapDetectedAt && (now - waitStart) >= 9000) {
+                clearInterval(timer); resolve();
+              }
+            }, 60);
+          });
+
+          const totalLen = liveChunks.reduce((a, c) => a + c.length, 0);
+          const recorded = new Float32Array(totalLen);
+          let off = 0;
+          for (const c of liveChunks) { recorded.set(c, off); off += c.length; }
+          if (recorded.length > 1024 && livePeak > 0.03) {
+            capturedIRs.push(AcousticDSP.extractTransientIR(recorded, sr, isOutdoor));
+          }
+          el(`clap-arc-${d}`)?.classList.remove('active');
+          el(`clap-arc-${d}`)?.classList.add('done');
+          if (countEl) countEl.textContent = `${d + 1} / 4`;
+        }
+
+        if (!capturedIRs.length) {
+          throw new Error('No clap heard — clap closer or louder and try again.');
+        }
+        // Average all captured direction IRs for a fuller, smoother 360° room profile
+        const maxLen = Math.max(...capturedIRs.map((x) => x.length));
+        ir = new Float32Array(maxLen);
+        for (const c of capturedIRs) {
+          for (let i = 0; i < c.length; i++) ir[i] += c[i] / capturedIRs.length;
+        }
+        if (labelEl) labelEl.textContent = 'DONE';
       } else {
+        const chunks = [];
+        recNode.port.onmessage = (e) => {
+          chunks.push(e.data);
+          let p = 0;
+          for (let i = 0; i < e.data.length; i++) p = Math.max(p, Math.abs(e.data[i]));
+          if (ringEl) ringEl.setAttribute('r', (32 + Math.min(26, p * 44)).toFixed(1));
+        };
         const sweepDur = 2.0;
-        totalDur = sweepDur + 3.5;
-        // Tuned 220 Hz..16 kHz specifically for iPhone internal speaker clarity (no distortion)
+        const totalDur = sweepDur + 3.5;
         const sRes = AcousticDSP.generateLogSweep(sr, sweepDur, 220, 16000);
-        inverse = sRes.inverse;
-        setQuickStatus('Playing quick sweep from iPhone speaker… hold still!');
+        setQuickStatus('Playing quick <b>2s sweep</b> from iPhone speaker… hold still!');
+        if (labelEl) labelEl.textContent = 'SWEEP';
         const sigBuf = audioCtx.createBuffer(1, sRes.sweep.length, sr);
         sigBuf.copyToChannel(sRes.sweep, 0);
         const playSrc = audioCtx.createBufferSource();
@@ -2116,42 +2213,33 @@ function bindEvents() {
         playSrc.connect(g);
         g.connect(audioCtx.destination);
         playSrc.start();
+
+        const startMs = performance.now();
+        await new Promise((resolve) => {
+          const timer = setInterval(() => {
+            const elapsed = (performance.now() - startMs) / 1000;
+            const pct = Math.min(100, Math.round((elapsed / totalDur) * 100));
+            if (countEl) countEl.textContent = `${pct}%`;
+            if (elapsed >= totalDur) { clearInterval(timer); resolve(); }
+          }, 120);
+        });
+
+        const totalLen = chunks.reduce((a, c) => a + c.length, 0);
+        const recorded = new Float32Array(totalLen);
+        let off = 0;
+        for (const c of chunks) { recorded.set(c, off); off += c.length; }
+        ir = AcousticDSP.deconvolve(recorded, sRes.inverse, sr);
       }
 
-      const startMs = performance.now();
-      await new Promise((resolve) => {
-        const timer = setInterval(() => {
-          const elapsed = (performance.now() - startMs) / 1000;
-          const pct = Math.min(100, Math.round((elapsed / totalDur) * 100));
-          if (statusEl) {
-            statusEl.textContent = isClap
-              ? `Listening — clap firmly once now… ${pct}%`
-              : `Recording iPhone sweep… ${pct}%`;
-          }
-          if (elapsed >= totalDur) { clearInterval(timer); resolve(); }
-        }, 120);
-      });
-
-      micSrc.disconnect(); recNode.disconnect();
-      stream.getTracks().forEach((t) => t.stop());
-
-      setQuickStatus('Analyzing room echo…');
-      const totalLen = chunks.reduce((a, c) => a + c.length, 0);
-      const recorded = new Float32Array(totalLen);
-      let off = 0;
-      for (const c of chunks) { recorded.set(c, off); off += c.length; }
-
-      const isOutdoor = state.spaceType === 'outdoor';
-      const ir = isClap
-        ? AcousticDSP.extractTransientIR(recorded, sr, isOutdoor)
-        : AcousticDSP.deconvolve(recorded, inverse, sr);
+      if (ringEl) ringEl.setAttribute('r', '32');
+      setQuickStatus('Analyzing room echo & estimating dimensions…');
       const analysis = AcousticDSP.analyze(ir, sr);
       const estDims = AcousticDSP.estimateRoomDimensions(analysis, isOutdoor);
 
       const now = new Date();
       const hh = String(now.getHours()).padStart(2, '0');
       const mm = String(now.getMinutes()).padStart(2, '0');
-      const roomName = `${isClap ? 'Quick Clap' : 'Quick Scan'} · ${hh}:${mm}`;
+      const roomName = `${isClap ? '360° Clap' : 'Quick Scan'} · ${hh}:${mm}`;
       const newRoom = {
         id: uid(),
         name: roomName,
@@ -2159,7 +2247,7 @@ function bindEvents() {
         spaceType: isOutdoor ? 'outdoor' : 'indoor',
         geometry: isOutdoor ? 'canyon' : 'room',
         provenance: isClap
-          ? `Quick Hand-Clap · ${analysis.rt60.toFixed(2)}s RT60 · Est. ${estDims.l}×${estDims.w}×${estDims.h}m`
+          ? `360° Hand-Clap · ${analysis.rt60.toFixed(2)}s RT60 · Est. ${estDims.l}×${estDims.w}×${estDims.h}m`
           : `Quick Phone Sweep · ${analysis.rt60.toFixed(2)}s RT60 · Est. ${estDims.l}×${estDims.w}×${estDims.h}m`,
         dims: { l: estDims.l, w: estDims.w, h: estDims.h },
         dimsEstimated: true,
@@ -2171,7 +2259,7 @@ function bindEvents() {
         acousticTag: analysis.acousticTag,
         isDemo: false,
         positions: [{
-          name: isClap ? 'Clap' : 'Phone',
+          name: isClap ? '360° Avg' : 'Phone',
           x: 0.5, y: 0.5, z: 0.45,
           irLeft: ir, irRight: ir.slice(),
           irSamples: Array.from(ir),
@@ -2182,14 +2270,17 @@ function bindEvents() {
       state.selectedRoomId = newRoom.id;
       saveStore();
       syncConvolverIR();
-      setQuickStatus(`Saved "${roomName}" (${analysis.rt60.toFixed(2)}s) — opening Play!`);
-      state.isRecording = false;
-      if (el('btn-quick-clap')) el('btn-quick-clap').disabled = false;
-      if (el('btn-quick-phone-sweep')) el('btn-quick-phone-sweep').disabled = false;
+      setQuickStatus(`Saved <b>${roomName}</b> (${analysis.rt60.toFixed(2)}s) — opening Play!`);
       switchTab('live');
-      return;
     } catch (err) {
       setQuickStatus(`Capture error: ${err.message || err}`);
+      if (labelEl) labelEl.textContent = 'RETRY';
+    } finally {
+      try { micSrc?.disconnect(); } catch {}
+      try { recNode?.disconnect(); } catch {}
+      try { silentSink?.disconnect(); } catch {}
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (ringEl) ringEl.setAttribute('r', '32');
       state.isRecording = false;
       if (el('btn-quick-clap')) el('btn-quick-clap').disabled = false;
       if (el('btn-quick-phone-sweep')) el('btn-quick-phone-sweep').disabled = false;
