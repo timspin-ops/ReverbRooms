@@ -714,12 +714,16 @@ async function runSweepCapture(isCalibration) {
     micSrc.connect(capAnalyser);
 
     recNode = new AudioWorkletNode(audioCtx, 'recorder-processor');
+    const capSilentSink = audioCtx.createGain();
+    capSilentSink.gain.value = 0;
     micSrc.connect(recNode);
+    recNode.connect(capSilentSink);
+    capSilentSink.connect(audioCtx.destination);
 
-    // Optional Auto Volume Control (pre-level probe)
-    let playGain = 0.85;
+    // Optional Auto Volume Control — keep Bluetooth speakers loud enough for clean SNR (never crushed to 16%!)
+    let playGain = 0.92;
     if (state.autoGain) {
-      state.status = 'Auto-leveling speaker volume...';
+      state.status = 'Checking room volume…';
       renderUI();
       let probePeak = 0;
       recNode.port.onmessage = (e) => {
@@ -730,16 +734,19 @@ async function runSweepCapture(isCalibration) {
       probeBuf.copyToChannel(probeSig, 0);
       const probeSrc = audioCtx.createBufferSource();
       const probeGainNode = audioCtx.createGain();
-      probeGainNode.gain.value = 0.42;
+      probeGainNode.gain.value = 0.65;
       probeSrc.buffer = probeBuf;
       probeSrc.connect(probeGainNode);
       probeGainNode.connect(audioCtx.destination);
       probeSrc.start();
       await new Promise((r) => setTimeout(r, 520));
-      if (probePeak > 0.005) {
-        playGain = Math.max(0.16, Math.min(1.0, (0.32 / probePeak) * 0.42));
+      if (probePeak > 0.02) {
+        // Only trim gently if signal is genuinely hot; keep minimum 0.65 so sweeps & pings stay clear above noise
+        playGain = Math.max(0.65, Math.min(0.98, (0.55 / probePeak) * 0.65));
+      } else {
+        playGain = 0.95;
       }
-      el('auto-gain-readout').textContent = `Auto-Gain set to ${Math.round(playGain * 100)}% (mic peak ${(20 * Math.log10(Math.max(1e-4, probePeak))).toFixed(1)} dBFS)`;
+      el('auto-gain-readout').textContent = `Sweep level ${Math.round(playGain * 100)}% (mic peak ${(20 * Math.log10(Math.max(1e-4, probePeak))).toFixed(1)} dBFS)`;
     }
 
     const usePing = !isCalibration && state.captureMode === 'ping';
@@ -778,11 +785,19 @@ async function runSweepCapture(isCalibration) {
     };
 
     if (!useTransient) {
-      const sigBuf = audioCtx.createBuffer(1, signal.length, sr);
-      sigBuf.copyToChannel(signal, 0);
+      // Apply gentle 20ms fade-in/out on playback buffer to eliminate start/stop clicks
+      const faded = new Float32Array(signal);
+      const fadeN = Math.min(faded.length >> 2, Math.floor(sr * 0.02));
+      for (let i = 0; i < fadeN; i++) {
+        const g = i / Math.max(1, fadeN);
+        faded[i] *= g;
+        faded[faded.length - 1 - i] *= g;
+      }
+      const sigBuf = audioCtx.createBuffer(1, faded.length, sr);
+      sigBuf.copyToChannel(faded, 0);
       const playSrc = audioCtx.createBufferSource();
       const outGainNode = audioCtx.createGain();
-      outGainNode.gain.value = playGain;
+      outGainNode.gain.value = usePing ? Math.max(0.92, playGain) : playGain;
       playSrc.buffer = sigBuf;
       playSrc.connect(outGainNode);
       outGainNode.connect(audioCtx.destination);
@@ -841,6 +856,15 @@ async function runSweepCapture(isCalibration) {
       };
       const sIdx = state.sessionPositions.findIndex((p) => p.name === pos.name);
       if (sIdx >= 0) state.sessionPositions[sIdx] = pos; else state.sessionPositions.push(pos);
+      try {
+        localStorage.setItem('reverbrooms_capture_draft_v1', JSON.stringify({
+          savedAt: Date.now(),
+          spaceType: state.spaceType,
+          rigMode: state.rigMode,
+          positions: state.sessionPositions.map((p) => ({ ...p, irSamples: (p.irSamples || []).slice(0, 48000) }))
+        }));
+        if (el('draft-save-status')) el('draft-save-status').textContent = `Draft auto-saved (${state.sessionPositions.length} spot${state.sessionPositions.length === 1 ? '' : 's'}) — safe if you close the app.`;
+      } catch {}
 
       if (captureHolo) {
         const sessionRoom = {
@@ -1751,6 +1775,9 @@ function renderUI() {
 
   if (el('btn-save-capture-room')) {
     el('btn-save-capture-room').disabled = state.sessionPositions.length === 0 || state.isRecording;
+    el('btn-save-capture-room').textContent = state.sessionPositions.length
+      ? `Save Room (${state.sessionPositions.length} spot${state.sessionPositions.length === 1 ? '' : 's'}) & Play It Now →`
+      : 'Save Room & Play It Now →';
   }
 
   // STD vs. Placement comparison graph + delta metric cards (current capture session only)
@@ -2642,7 +2669,47 @@ function bindEvents() {
     setTimeout(() => { if (holoEngine && holoEngine.resize) holoEngine.resize(); }, 60);
   };
   if (el('btn-holo-fullscreen')) el('btn-holo-fullscreen').onclick = () => toggleHoloFullscreen(false);
-  if (el('holo-canvas')) el('holo-canvas').ondblclick = () => toggleHoloFullscreen(false);
+  if (el('holo-canvas')) {
+    let downX = 0, downY = 0;
+    el('holo-canvas').addEventListener('pointerdown', (e) => { downX = e.clientX; downY = e.clientY; });
+    el('holo-canvas').addEventListener('pointerup', (e) => {
+      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      const isFull = el('holo-stage-box')?.classList.contains('holo-fullscreen');
+      // Single clean tap (not an orbit drag) opens fullscreen; use Done button to minimize
+      if (dist < 8 && !isFull) toggleHoloFullscreen(false);
+    });
+  }
+  if (el('btn-play-swap-quick')) {
+    el('btn-play-swap-quick').onclick = () => {
+      const room = getSelectedRoom();
+      if (!room) return;
+      const tmpX = room.speakerX, tmpY = room.speakerY;
+      room.speakerX = room.listenerX; room.speakerY = room.listenerY;
+      room.listenerX = tmpX; room.listenerY = tmpY;
+      state.standingMode = 'separate';
+      syncConvolverIR();
+      renderUI();
+    };
+  }
+  if (el('btn-play-move-positions')) {
+    el('btn-play-move-positions').onclick = () => {
+      const pro = el('live-pro-drawer');
+      if (pro) {
+        pro.open = true;
+        pro.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      state.standingMode = 'separate';
+      renderUI();
+    };
+  }
+  if (el('btn-record-next-room')) {
+    el('btn-record-next-room').onclick = () => {
+      const nextSpot = PRESET_SPOTS.find((s) => s.name === 'Next Room') || { name: 'Next Room', x: 0.92, y: 0.50, z: 0.45 };
+      state.selectedSpot = nextSpot;
+      state.guideMode = 'Next Room';
+      setCaptureStep(3);
+    };
+  }
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && el('holo-stage-box')?.classList.contains('holo-fullscreen')) {
       toggleHoloFullscreen(true);
@@ -2730,7 +2797,7 @@ function startAnimationLoop() {
           if (el('absorption-canvas')) drawLiveAbsorptionHistory(el('absorption-canvas'), state.absorptionHistory);
         }
       }
-    } else if (state.activeTab === 'capture' && state.captureStep === 2) {
+    } else if (state.activeTab === 'capture' && state.captureStep === 3) {
       if (el('placement-canvas')) {
         drawPlacementGuide(el('placement-canvas'), state.guideMode, state.rigMode, state.anchorPos, state.isRecording, state.countdownRemaining, t);
       }

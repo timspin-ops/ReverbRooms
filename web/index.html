@@ -375,16 +375,32 @@
 
         <!-- PAGE 5: REVIEW & SAVE -->
         <div id="cap-page-5" class="capture-page">
-          <div id="save-capture-bar" class="card">
+          <div class="card" style="border-left:3px solid var(--ok);background:var(--ok-soft);">
+            <div class="card-head">
+              <div>
+                <span class="step-kicker" style="color:var(--ok);">Analysis Complete</span>
+                <h2 style="margin:2px 0 4px;">Your Room Profile Is Ready</h2>
+                <p class="muted-sm">All spots are analyzed, sized from echo timing, and auto-saved as a draft so you won’t lose your work.</p>
+              </div>
+              <span class="badge-ok">Done</span>
+            </div>
+          </div>
+
+          <div id="save-capture-bar" class="card" style="border:1.5px solid var(--accent);">
             <div class="step-lead">
-              <span class="step-kicker">Step 5 of 5</span>
-              <h2>Name &amp; Save Space</h2>
-              <p>Give this space a name you’ll remember. Saving opens it directly in Play so you can stand inside it right away.</p>
+              <span class="step-kicker">Save &amp; Visit</span>
+              <h2>Name &amp; Save This Space</h2>
+              <p>Give this room a name and jump straight into <b>Play</b> to hear your voice inside it.</p>
             </div>
-            <div class="inline-input-row">
-              <input id="save-capture-name" class="text-input" type="text" placeholder="e.g. Grandma’s Porch, Studio Hall..." />
-              <button id="btn-save-capture-room" class="btn btn-primary btn-inline" type="button" disabled>Save &amp; Play</button>
-            </div>
+            <input id="save-capture-name" class="text-input" type="text" placeholder="e.g. Living Room, Grandma’s Porch, Studio Hall..." />
+            <button id="btn-save-capture-room" class="btn btn-primary" type="button" style="min-height:52px;font-size:1.02rem;" disabled>Save Room &amp; Play It Now →</button>
+            <span class="muted-xs" id="draft-save-status">Draft auto-saves after every spot you record.</span>
+          </div>
+
+          <div class="card">
+            <h3>Want to Record in Another Room Too?</h3>
+            <p class="muted-sm">Leave the <b>Bluetooth speaker playing in the first room</b>, walk into the adjoining room or hallway holding your iPhone upright (bottom mic facing the open doorway, ~1.5–2 m inside), and capture one more spot.</p>
+            <button id="btn-record-next-room" class="btn btn-secondary" type="button">Add "Next Room" Spot →</button>
           </div>
 
           <details id="capture-compare-drawer" class="drawer" open>
@@ -466,6 +482,8 @@
               <div class="hud-actions">
                 <button id="view-wave" class="hud-btn selected" type="button">Waves</button>
                 <button id="view-spectro" class="hud-btn" type="button">Spectrum</button>
+                <button id="ov-standing" class="hud-btn" type="button">Standing Waves</button>
+                <button id="ov-resonance" class="hud-btn" type="button">Resonances</button>
                 <button id="spec-live" class="hud-btn selected hidden" type="button">Live</button>
                 <button id="spec-ir" class="hud-btn hidden" type="button">IR</button>
                 <button id="btn-pause-3d" class="hud-btn" type="button">Pause</button>
@@ -474,7 +492,12 @@
                 <button id="btn-holo-fullscreen" class="hud-btn" type="button" title="Full-screen visual">Expand</button>
               </div>
             </div>
-            <div id="holo-axis-caption" class="holo-hud-bottom">Speak or play audio to watch live vibrations · Tap Expand for full screen</div>
+            <div id="holo-axis-caption" class="holo-hud-bottom">Tap visual for full screen · Drag to orbit</div>
+          </div>
+
+          <div class="chip-row">
+            <button id="btn-play-swap-quick" class="btn-soft" type="button">Swap Speaker ↔ Listener</button>
+            <button id="btn-play-move-positions" class="btn-soft" type="button">Move Positions</button>
           </div>
 
           <div class="chip-row">
@@ -538,10 +561,7 @@
           <hr class="divider" />
           <div class="card-head">
             <h3>Find Room Booms</h3>
-            <div class="chip-row">
-              <button id="ov-standing" class="chip" type="button">Standing Waves</button>
-              <button id="ov-resonance" class="chip" type="button">Resonances</button>
-            </div>
+            <span class="muted-xs">Use visualizer buttons above to overlay waves</span>
           </div>
           <p class="muted-xs" id="play-room-booms-note">Play a low tone to hear which bass notes build up inside this space. Full walk-in AR standing-wave scanning is available on rooms you record yourself.</p>
           <div id="standing-quick-bar" class="mode-bar hidden">
@@ -731,7 +751,8 @@
             </div>
             <input id="chk-full-range" type="checkbox" class="big-check" />
           </label>
-          <div class="label-sm">Room Dimensions (Visual Scaling &amp; Mode Hints)</div>
+          <div class="label-sm">Room Dimensions (Optional Override — Auto-Estimated From Echo)</div>
+          <p class="muted-xs" style="margin:0;">Every room is different — you don’t need to guess a size. ReverbRooms estimates dimensions automatically after recording; edit these only if you want to enter exact measurements. (Note: LiDAR on iPhone Pro currently assists AR tracking/occlusion, not automatic wall dimension extraction.)</p>
           <div class="dims-bar">
             <label class="dim-field">L <input id="dim-l" type="number" min="1.5" max="80" step="0.1" value="3.6" /></label>
             <label class="dim-field">W <input id="dim-w" type="number" min="1.5" max="80" step="0.1" value="3.0" /></label>

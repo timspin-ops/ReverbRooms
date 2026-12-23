@@ -190,6 +190,7 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
     private var waveNodes: [SCNNode] = []
     private var currentFrequency: Double = 110
     private var currentScale: ARDisplayScale = .walkInRoom
+    private var showAllModes = false
     private var savedMapLoaded = false
 
     init(config: ARRoomConfig) {
@@ -232,8 +233,9 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
         arView?.session.pause()
     }
 
-    func update(frequency: Double, scale: ARDisplayScale) {
+    func update(frequency: Double, scale: ARDisplayScale, allModes: Bool = false) {
         currentFrequency = frequency
+        showAllModes = allModes
         let scaleChanged = scale != currentScale
         currentScale = scale
         if scaleChanged, let root = fieldRoot {
@@ -316,6 +318,66 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
             : "Waves anchored in room — walk through nodes & booms"
     }
 
+    private func colorForFrequency(_ hz: Double) -> UIColor {
+        if hz < 120 {
+            return UIColor(red: 0.722, green: 0.290, blue: 0.165, alpha: 0.36) // deep terracotta sub/bass
+        } else if hz < 220 {
+            return UIColor(red: 0.851, green: 0.584, blue: 0.247, alpha: 0.32) // warm amber low-mid
+        } else {
+            return UIColor(red: 0.231, green: 0.541, blue: 0.447, alpha: 0.28) // calm sage/teal upper-mid
+        }
+    }
+
+    private func makeWavefrontShell(width W: Float, length L: Float, heightY: Float, freqHz: Double, color: UIColor) -> SCNNode {
+        let segX = 24
+        let segZ = 24
+        let wavelength = Float(343.0 / max(35.0, freqHz))
+        let kW = Float.pi * max(1.0, (W / max(0.35, wavelength * 0.5)).rounded()) / max(0.4, W)
+        let kL = Float.pi * max(1.0, (L / max(0.35, wavelength * 0.5)).rounded()) / max(0.4, L)
+        let amp: Float = currentScale == .tabletop ? 0.045 : 0.24
+
+        var vertices: [SCNVector3] = []
+        vertices.reserveCapacity((segX + 1) * (segZ + 1))
+        for iz in 0...segZ {
+            let fz = Float(iz) / Float(segZ)
+            let z = (fz - 0.5) * L
+            for ix in 0...segX {
+                let fx = Float(ix) / Float(segX)
+                let x = (fx - 0.5) * W
+                // Smooth organic wavefront blob deformation across the room footprint
+                let env = sin(fx * Float.pi) * sin(fz * Float.pi)
+                let wave = cos(kW * (x + W * 0.5)) * cos(kL * (z + L * 0.5))
+                let y = heightY + wave * amp * (0.35 + 0.65 * env)
+                vertices.append(SCNVector3(x, y, z))
+            }
+        }
+
+        var indices: [Int32] = []
+        indices.reserveCapacity(segX * segZ * 6)
+        let stride = segX + 1
+        for iz in 0..<segZ {
+            for ix in 0..<segX {
+                let i0 = Int32(iz * stride + ix)
+                let i1 = i0 + 1
+                let i2 = i0 + Int32(stride)
+                let i3 = i2 + 1
+                indices.append(contentsOf: [i0, i2, i1, i1, i2, i3])
+            }
+        }
+
+        let src = SCNGeometrySource(vertices: vertices)
+        let elem = SCNGeometryElement(indices: indices, primitiveType: .triangles)
+        let geom = SCNGeometry(sources: [src], elements: [elem])
+        let mat = SCNMaterial()
+        mat.lightingModel = .constant
+        mat.isDoubleSided = true
+        mat.diffuse.contents = color
+        mat.emission.contents = color.withAlphaComponent(0.18)
+        mat.writesToDepthBuffer = false
+        geom.materials = [mat]
+        return SCNNode(geometry: geom)
+    }
+
     private func rebuildWaveGeometry(inside root: SCNNode) {
         root.childNodes.forEach { $0.removeFromParentNode() }
         waveNodes.removeAll()
@@ -323,65 +385,35 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
         let baseL = Float(max(2.0, min(14.0, config.lengthM)))
         let baseW = Float(max(2.0, min(12.0, config.widthM)))
         let baseH = Float(max(2.0, min(6.0, config.heightM)))
-        let scaleFactor: Float = currentScale == .tabletop ? (0.55 / max(baseL, baseW)) : 1.0
+        let scaleFactor: Float = currentScale == .tabletop ? (0.62 / max(baseL, baseW)) : 1.0
 
         let L = baseL * scaleFactor
         let W = baseW * scaleFactor
         let H = baseH * scaleFactor
 
-        // Subtle architectural wireframe outline matching geometry family
+        // Subtle architectural wireframe room envelope
         let outlineNode = makeOutlineNode(width: W, height: H, length: L, geometryType: config.geometry)
         root.addChildNode(outlineNode)
 
-        // Standing-wave anti-node planes (warm terracotta) & quiet nodes (stone)
-        let wavelength = Float(343.0 / max(35.0, currentFrequency))
-        let halfWaves = max(2, min(8, Int((baseL / max(0.4, wavelength / 2.0)).rounded())))
+        // Smooth frequency-colored wavefront blob shells (NO orbs!)
+        let freqsToRender: [Double] = showAllModes
+            ? config.axialModes.prefix(4).map { Double($0) }
+            : [currentFrequency]
 
-        for i in 0..<halfWaves {
-            let t = Float(i) / Float(max(1, halfWaves - 1))
-            let zPos = (t - 0.5) * L
-            let isAntiNode = (i % 2 == 0)
-
-            let plane = SCNPlane(width: CGFloat(W * 0.94), height: CGFloat(H * 0.88))
-            let mat = SCNMaterial()
-            mat.isDoubleSided = true
-            mat.lightingModel = .constant
-            if isAntiNode {
-                // High-pressure "boom" zone (warm architectural terracotta)
-                mat.diffuse.contents = UIColor(red: 0.612, green: 0.259, blue: 0.129, alpha: 0.34)
-            } else {
-                // Low-pressure quiet node (soft stone)
-                mat.diffuse.contents = UIColor(red: 0.92, green: 0.90, blue: 0.86, alpha: 0.11)
+        for (idx, hz) in freqsToRender.enumerated() {
+            let color = colorForFrequency(hz)
+            let layerOffsets: [Float] = showAllModes ? [0.22 + Float(idx) * 0.18] : [0.26, 0.50, 0.74]
+            for (lIdx, fy) in layerOffsets.enumerated() {
+                let shell = makeWavefrontShell(width: W * 0.92, length: L * 0.92, heightY: H * fy, freqHz: hz, color: color.withAlphaComponent(showAllModes ? 0.32 : (0.28 + Float(lIdx) * 0.06)))
+                let dur = max(0.38, min(1.4, 24.0 / hz))
+                let moveUp = SCNAction.moveBy(x: 0, y: CGFloat(currentScale == .tabletop ? 0.015 : 0.09), z: 0, duration: dur)
+                moveUp.timingMode = .easeInEaseOut
+                let seq = SCNAction.sequence([moveUp, moveUp.reversed()])
+                shell.runAction(SCNAction.sequence([SCNAction.wait(duration: Double(idx + lIdx) * 0.18), SCNAction.repeatForever(seq)]))
+                root.addChildNode(shell)
+                waveNodes.append(shell)
             }
-            mat.writesToDepthBuffer = false
-            plane.materials = [mat]
-
-            let node = SCNNode(geometry: plane)
-            node.position = SCNVector3(0, H * 0.48, zPos)
-
-            // Gentle standing-wave breathing pulse
-            let duration = max(0.28, min(1.4, 24.0 / currentFrequency))
-            let fadeIn = SCNAction.fadeOpacity(to: isAntiNode ? 0.95 : 0.45, duration: duration)
-            let fadeOut = SCNAction.fadeOpacity(to: isAntiNode ? 0.25 : 0.08, duration: duration)
-            fadeIn.timingMode = .easeInEaseOut
-            fadeOut.timingMode = .easeInEaseOut
-            let seq = SCNAction.sequence([fadeIn, fadeOut])
-            let delay = SCNAction.wait(duration: isAntiNode ? 0 : duration)
-            node.runAction(SCNAction.sequence([delay, SCNAction.repeatForever(seq)]))
-
-            root.addChildNode(node)
-            waveNodes.append(node)
         }
-
-        // Source point marker (terracotta sphere)
-        let dot = SCNSphere(radius: CGFloat(currentScale == .tabletop ? 0.025 : 0.08))
-        let dotMat = SCNMaterial()
-        dotMat.lightingModel = .constant
-        dotMat.diffuse.contents = UIColor(red: 0.612, green: 0.259, blue: 0.129, alpha: 0.95)
-        dot.materials = [dotMat]
-        let dotNode = SCNNode(geometry: dot)
-        dotNode.position = SCNVector3(0, currentScale == .tabletop ? 0.04 : 1.15, 0)
-        root.addChildNode(dotNode)
     }
 
     private func updateWaveAnimationParams() {
@@ -469,6 +501,7 @@ struct ARStandingWaveScreen: View {
     @StateObject private var tone = ARTonePlayer()
     @State private var selectedFreq: Double
     @State private var displayScale: ARDisplayScale = .walkInRoom
+    @State private var showAllModes = false
 
     init(config: ARRoomConfig) {
         self.config = config
@@ -528,7 +561,7 @@ struct ARStandingWaveScreen: View {
                         }
                         .pickerStyle(.segmented)
                         .onChange(of: displayScale) { _, newScale in
-                            controller.update(frequency: selectedFreq, scale: newScale)
+                            controller.update(frequency: selectedFreq, scale: newScale, allModes: showAllModes)
                         }
 
                         Button {
@@ -544,15 +577,29 @@ struct ARStandingWaveScreen: View {
                         }
                     }
 
-                    // Mode Frequency Chips
+                    // Mode Frequency Chips (with All Modes option + frequency color coding)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
+                            Button {
+                                showAllModes.toggle()
+                                controller.update(frequency: selectedFreq, scale: displayScale, allModes: showAllModes)
+                            } label: {
+                                Text("All Modes")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .background(showAllModes ? Color(red: 0.173, green: 0.400, blue: 0.310) : Color.black.opacity(0.08))
+                                    .foregroundStyle(showAllModes ? .white : Color(red: 0.102, green: 0.098, blue: 0.090))
+                                    .clipShape(Capsule())
+                            }
+
                             ForEach(config.axialModes, id: \.self) { hz in
-                                let active = Int(selectedFreq.rounded()) == hz
+                                let active = !showAllModes && Int(selectedFreq.rounded()) == hz
                                 Button {
+                                    showAllModes = false
                                     selectedFreq = Double(hz)
                                     tone.updateFrequency(selectedFreq)
-                                    controller.update(frequency: selectedFreq, scale: displayScale)
+                                    controller.update(frequency: selectedFreq, scale: displayScale, allModes: false)
                                 } label: {
                                     Text("\(hz) Hz")
                                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -566,6 +613,18 @@ struct ARStandingWaveScreen: View {
                         }
                     }
 
+                    // Compact frequency-color legend + honest model note
+                    HStack(spacing: 10) {
+                        Label("Bass <120Hz", systemImage: "circle.fill")
+                            .foregroundStyle(Color(red: 0.722, green: 0.290, blue: 0.165))
+                        Label("Low-Mid", systemImage: "circle.fill")
+                            .foregroundStyle(Color(red: 0.851, green: 0.584, blue: 0.247))
+                        Label("Upper-Mid", systemImage: "circle.fill")
+                            .foregroundStyle(Color(red: 0.231, green: 0.541, blue: 0.447))
+                        Spacer()
+                    }
+                    .font(.system(size: 9.5, weight: .medium))
+
                     HStack(spacing: 10) {
                         Text("\(Int(selectedFreq.rounded())) Hz")
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -575,8 +634,9 @@ struct ARStandingWaveScreen: View {
                         Slider(value: $selectedFreq, in: 35...300, step: 1)
                             .tint(Color(red: 0.612, green: 0.259, blue: 0.129))
                             .onChange(of: selectedFreq) { _, newHz in
+                                showAllModes = false
                                 tone.updateFrequency(newHz)
-                                controller.update(frequency: newHz, scale: displayScale)
+                                controller.update(frequency: newHz, scale: displayScale, allModes: false)
                             }
                     }
 
