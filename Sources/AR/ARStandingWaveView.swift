@@ -404,7 +404,8 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
             let color = colorForFrequency(hz)
             let layerOffsets: [Float] = showAllModes ? [0.22 + Float(idx) * 0.18] : [0.26, 0.50, 0.74]
             for (lIdx, fy) in layerOffsets.enumerated() {
-                let shell = makeWavefrontShell(width: W * 0.92, length: L * 0.92, heightY: H * fy, freqHz: hz, color: color.withAlphaComponent(showAllModes ? 0.32 : (0.28 + Float(lIdx) * 0.06)))
+                let alphaVal: CGFloat = showAllModes ? 0.32 : (0.28 + CGFloat(lIdx) * 0.06)
+                let shell = makeWavefrontShell(width: W * 0.92, length: L * 0.92, heightY: H * fy, freqHz: hz, color: color.withAlphaComponent(alphaVal))
                 let dur = max(0.38, min(1.4, 24.0 / hz))
                 let moveUp = SCNAction.moveBy(x: 0, y: CGFloat(currentScale == .tabletop ? 0.015 : 0.09), z: 0, duration: dur)
                 moveUp.timingMode = .easeInEaseOut
