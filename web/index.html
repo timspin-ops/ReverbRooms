@@ -10,20 +10,16 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Architectural Splash Screen (auto-fades or tap to enter) -->
+  <!-- Lush Animated Acoustic Splash Screen (tap to enter or auto-fades) -->
   <div id="splash-screen" class="splash-screen" role="button" aria-label="Enter ReverbRooms">
-    <svg class="splash-art" viewBox="0 0 240 150" fill="none" aria-hidden="true">
-      <path d="M24 124 L24 72 Q24 18 120 18 Q216 18 216 72 L216 124" stroke="#1a1917" stroke-width="1.6"/>
-      <path d="M52 124 L52 76 Q52 34 120 34 Q188 34 188 76 L188 124" stroke="#b9b0a1" stroke-width="1" stroke-dasharray="3 4"/>
-      <line x1="12" y1="124" x2="228" y2="124" stroke="#1a1917" stroke-width="1.5"/>
-      <path class="splash-wave w1" d="M74 106 Q97 64 120 106 T166 106" stroke="#9c4221" stroke-width="1.5" fill="none"/>
-      <circle class="splash-wave w2" cx="120" cy="106" r="24" stroke="#9c4221" stroke-width="1.1" fill="none"/>
-      <circle class="splash-wave w3" cx="120" cy="106" r="44" stroke="#9c4221" stroke-width="0.9" fill="none"/>
-      <circle cx="120" cy="106" r="4.5" fill="#9c4221"/>
-    </svg>
-    <h1 class="splash-title">ReverbRooms</h1>
-    <p class="splash-sub">Architectural sound, standing waves &amp; real spaces — anywhere you stand.</p>
-    <span class="splash-hint">Tap to enter</span>
+    <canvas id="splash-canvas" class="splash-canvas" aria-hidden="true"></canvas>
+    <div class="splash-content">
+      <span class="splash-kicker">Acoustic Atlas &amp; Live Chamber</span>
+      <h1 class="splash-title">ReverbRooms</h1>
+      <div class="splash-rule" aria-hidden="true"></div>
+      <p class="splash-sub">Step inside cathedrals, canyons, and rooms you capture yourself — hear every echo, see every wave.</p>
+      <span class="splash-hint">Tap anywhere to enter</span>
+    </div>
   </div>
 
   <div class="app-shell">

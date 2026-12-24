@@ -1987,9 +1987,130 @@ function bindEvents() {
   // Architectural splash screen: tap to enter or fade out gracefully after 1.6s
   const splash = el('splash-screen');
   if (splash) {
-    const hideSplash = () => splash.classList.add('splash-hide');
-    splash.onclick = hideSplash;
-    setTimeout(hideSplash, 1600);
+    let splashRaf = 0;
+    let splashStopped = false;
+    const sc = el('splash-canvas');
+    if (sc && sc.getContext) {
+      const ctx = sc.getContext('2d');
+      const resizeSplash = () => {
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        sc.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+        sc.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      resizeSplash();
+      window.addEventListener('resize', resizeSplash);
+      const t0 = performance.now();
+      const motes = Array.from({ length: 28 }, (_, i) => ({
+        angle: (i / 28) * Math.PI * 2,
+        dist: 60 + ((i * 53) % 190),
+        speed: 0.18 + ((i * 19) % 10) * 0.03,
+        size: 1.0 + (i % 3) * 0.7,
+        hue: i % 3 === 0 ? '#e8b86d' : (i % 3 === 1 ? '#e06b3a' : '#58b396')
+      }));
+
+      const drawSplash = (now) => {
+        if (splashStopped) return;
+        const t = (now - t0) / 1000;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const cx = w * 0.5;
+        const cy = h * 0.48;
+        ctx.clearRect(0, 0, w, h);
+
+        // Soft glowing sanctuary dome halo
+        const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(w, h) * 0.55);
+        glow.addColorStop(0, 'rgba(224, 107, 58, 0.24)');
+        glow.addColorStop(0.38, 'rgba(232, 184, 109, 0.10)');
+        glow.addColorStop(0.7, 'rgba(44, 102, 79, 0.06)');
+        glow.addColorStop(1, 'rgba(14, 12, 11, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, h);
+
+        // Architectural cathedral arch hairline behind the typography
+        const archW = Math.min(w * 0.78, 340);
+        const archH = Math.min(h * 0.62, 460);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(232, 184, 109, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx - archW * 0.5, cy + archH * 0.45);
+        ctx.lineTo(cx - archW * 0.5, cy - archH * 0.08);
+        ctx.quadraticCurveTo(cx - archW * 0.5, cy - archH * 0.52, cx, cy - archH * 0.52);
+        ctx.quadraticCurveTo(cx + archW * 0.5, cy - archH * 0.52, cx + archW * 0.5, cy - archH * 0.08);
+        ctx.lineTo(cx + archW * 0.5, cy + archH * 0.45);
+        ctx.stroke();
+        ctx.restore();
+
+        // Lush concentric reverberating wavefront rings expanding outward
+        const maxR = Math.hypot(w, h) * 0.58;
+        const ringColors = ['224,107,58', '232,184,109', '77,165,138'];
+        for (let r = 0; r < 6; r++) {
+          const phase = ((t * 0.28 + r / 6) % 1);
+          const rad = 28 + Math.pow(phase, 0.85) * maxR;
+          const alpha = Math.sin(phase * Math.PI) * 0.42;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(${ringColors[r % 3]}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 1.6 - phase * 0.9;
+          ctx.stroke();
+        }
+
+        // 4 flowing organic harmonic standing-wave ribbons across the center horizon
+        const ribbons = [
+          { amp: 46, freq: 2.2, speed: 1.5, color: 'rgba(224, 107, 58, 0.55)', width: 2.0 },
+          { amp: 34, freq: 3.1, speed: -1.2, color: 'rgba(232, 184, 109, 0.48)', width: 1.6 },
+          { amp: 28, freq: 1.7, speed: 0.9, color: 'rgba(88, 179, 150, 0.42)', width: 1.4 },
+          { amp: 18, freq: 4.3, speed: -2.0, color: 'rgba(255, 246, 232, 0.26)', width: 1.0 }
+        ];
+        ribbons.forEach((rb, ri) => {
+          ctx.beginPath();
+          const steps = 90;
+          for (let i = 0; i <= steps; i++) {
+            const u = i / steps;
+            const x = u * w;
+            const env = Math.sin(u * Math.PI);
+            const y = cy + Math.sin(u * Math.PI * rb.freq + t * rb.speed + ri) * rb.amp * env * (0.75 + 0.25 * Math.sin(t * 0.9 + ri));
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = rb.color;
+          ctx.lineWidth = rb.width;
+          ctx.stroke();
+        });
+
+        // Subtle drifting acoustic motes
+        motes.forEach((m) => {
+          const a = m.angle + t * m.speed * 0.35;
+          const r = m.dist + Math.sin(t * 1.1 + m.angle) * 18;
+          const mx = cx + Math.cos(a) * r;
+          const my = cy + Math.sin(a) * r * 0.72;
+          ctx.globalAlpha = 0.25 + 0.4 * Math.abs(Math.sin(t * 1.4 + m.angle));
+          ctx.fillStyle = m.hue;
+          ctx.beginPath();
+          ctx.arc(mx, my, m.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+
+        splashRaf = requestAnimationFrame(drawSplash);
+      };
+      splashRaf = requestAnimationFrame(drawSplash);
+
+      const hideSplash = () => {
+        if (splashStopped) return;
+        splashStopped = true;
+        cancelAnimationFrame(splashRaf);
+        window.removeEventListener('resize', resizeSplash);
+        splash.classList.add('splash-hide');
+      };
+      splash.onclick = hideSplash;
+      setTimeout(hideSplash, 4200);
+    } else {
+      const hideSplash = () => splash.classList.add('splash-hide');
+      splash.onclick = hideSplash;
+      setTimeout(hideSplash, 2400);
+    }
   }
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
