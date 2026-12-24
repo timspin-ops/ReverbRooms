@@ -21,8 +21,10 @@
   --ok-soft: rgba(44, 102, 79, 0.11);
   --danger: #a63232;
   --danger-soft: rgba(166, 50, 50, 0.10);
-  --radius: 10px;
-  --radius-sm: 6px;
+  --radius: 12px;
+  --radius-sm: 7px;
+  --shadow-card: 0 1px 2px rgba(26, 25, 23, 0.04), 0 4px 16px rgba(26, 25, 23, 0.035);
+  --shadow-plate: 0 2px 6px rgba(26, 25, 23, 0.08), 0 12px 28px rgba(26, 25, 23, 0.06);
   --font-serif: "Newsreader", "Iowan Old Style", Georgia, "Times New Roman", serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -202,6 +204,7 @@ html, body {
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  box-shadow: var(--shadow-card);
 }
 
 .card h2, .card h3 {
@@ -243,16 +246,18 @@ html, body {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
+  box-shadow: var(--shadow-plate);
 }
 
 .plate-art {
-  background: #1f1d1a;
+  background: radial-gradient(120% 95% at 50% 0%, #2a2621 0%, #191715 100%);
   color: #f6f3ee;
   padding: 18px 18px 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   position: relative;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .plate-svg {
@@ -1108,18 +1113,24 @@ html, body {
   text-align: center; display: flex; flex-direction: column; gap: 2px;
 }
 .kpi strong {
-  font-size: 0.88rem; font-family: var(--font-mono);
+  font-size: 0.9rem; font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 600; color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 .band-bars {
   display: grid; grid-template-columns: repeat(6, 1fr);
-  gap: 8px; align-items: end; padding-top: 6px;
+  gap: 8px; align-items: end; padding-top: 8px;
 }
 .band-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.band-bar { width: 100%; max-width: 28px; background: var(--accent); border-radius: 3px; }
-.band-val { font-size: 0.72rem; color: var(--muted); font-family: var(--font-mono); }
+.band-bar {
+  width: 100%; max-width: 30px;
+  background: linear-gradient(180deg, #b8532a 0%, var(--accent) 100%);
+  border-radius: 4px 4px 2px 2px;
+  transition: height 0.25s ease;
+}
+.band-val { font-size: 0.72rem; color: var(--muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 .delta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .delta-card {
