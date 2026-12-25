@@ -227,6 +227,12 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
         }
 
         view.session.run(arConfig, options: [.resetTracking, .removeExistingAnchors])
+
+        // Auto-place a visible wavefront field directly in front of the camera so the user never sees an empty screen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+            guard let self, !self.isPlaced, let arView = self.arView else { return }
+            self.placeInFrontOfCamera(in: arView)
+        }
     }
 
     func pauseSession() {
@@ -296,10 +302,32 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
         placeStandingWaves(at: pt, in: view)
     }
 
+    private func placeInFrontOfCamera(in view: ARSCNView) {
+        if let pov = view.pointOfView {
+            // Place 1.8m ahead of the camera and slightly below eye level so you can walk straight into it
+            let t = pov.simdTransform
+            let forward = -SIMD3<Float>(t.columns.2.x, 0, t.columns.2.z)
+            let len = simd_length(forward)
+            let dir = len > 0.001 ? forward / len : SIMD3<Float>(0, 0, -1)
+            let pos = SIMD3<Float>(t.columns.3.x, t.columns.3.y - 1.15, t.columns.3.z) + dir * 1.8
+            var placed = matrix_identity_float4x4
+            placed.columns.3 = SIMD4<Float>(pos.x, pos.y, pos.z, 1)
+            fieldRoot?.removeFromParentNode()
+            let root = SCNNode()
+            root.simdTransform = placed
+            view.scene.rootNode.addChildNode(root)
+            self.fieldRoot = root
+            self.isPlaced = true
+            rebuildWaveGeometry(inside: root)
+            statusText = "Wavefront placed ahead — walk right through it"
+        }
+    }
+
     private func placeStandingWaves(at screenPoint: CGPoint, in view: ARSCNView) {
         let query = view.raycastQuery(from: screenPoint, allowing: .estimatedPlane, alignment: .horizontal)
         guard let q = query, let result = view.session.raycast(q).first else {
-            statusText = "No surface yet — tilt slightly toward the floor"
+            // Fallback: place in front of camera instead of failing with nothing shown!
+            placeInFrontOfCamera(in: view)
             return
         }
 
@@ -371,11 +399,27 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
         let mat = SCNMaterial()
         mat.lightingModel = .constant
         mat.isDoubleSided = true
-        mat.diffuse.contents = color
-        mat.emission.contents = color.withAlphaComponent(0.18)
+        mat.transparencyMode = .aOne
+        mat.diffuse.contents = color.withAlphaComponent(0.50)
+        mat.emission.contents = color.withAlphaComponent(0.35)
         mat.writesToDepthBuffer = false
         geom.materials = [mat]
-        return SCNNode(geometry: geom)
+
+        // Pair with a crisp high-contrast wireframe contour overlay so 3D hills & valleys pop in ANY room lighting
+        let wireGeom = SCNGeometry(sources: [src], elements: [elem])
+        let wireMat = SCNMaterial()
+        wireMat.lightingModel = .constant
+        wireMat.isDoubleSided = true
+        wireMat.fillMode = .lines
+        wireMat.diffuse.contents = color.withAlphaComponent(0.95)
+        wireMat.emission.contents = color.withAlphaComponent(0.55)
+        wireMat.writesToDepthBuffer = false
+        wireGeom.materials = [wireMat]
+
+        let group = SCNNode()
+        group.addChildNode(SCNNode(geometry: geom))
+        group.addChildNode(SCNNode(geometry: wireGeom))
+        return group
     }
 
     private func rebuildWaveGeometry(inside root: SCNNode) {

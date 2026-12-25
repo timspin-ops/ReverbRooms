@@ -14,7 +14,7 @@ on:
       runner:
         description: "GitHub macOS Runner (switch if arm64 queue has capacity errors)"
         required: false
-        default: "macos-latest"
+        default: "macos-26"
         type: choice
         options:
           - macos-latest
@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
