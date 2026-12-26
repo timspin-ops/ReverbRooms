@@ -181,7 +181,10 @@
             <button id="btn-quick-clap" class="btn btn-primary" type="button">Start 360° Clap</button>
             <button id="btn-quick-phone-sweep" class="btn btn-secondary" type="button">2s Phone Sweep</button>
           </div>
-          <p class="muted-xs" style="text-align:center;">Tip: Also try clapping once pointing up toward the ceiling after finishing the 4 sides for better vertical echo balance.</p>
+          <div class="instruction-box" style="font-size:0.86rem;">
+            <b>How to clap with your phone:</b> Set your iPhone flat on a table/stool/counter (bottom mic clear) <b>or</b> hold it in one hand and snap your fingers / clap firmly against your forearm. Both hands free gives the cleanest echo!
+          </div>
+          <p class="muted-xs" style="text-align:center;">Tip: Also clap once toward the ceiling after finishing the 4 sides for better vertical echo balance.</p>
         </div>
 
         <!-- BRANCH B: FULL 5-STEP CALIBRATED WIZARD -->
@@ -209,8 +212,30 @@
             <div class="step-lead">
               <span class="step-kicker">Step 1 of 5</span>
               <h2>Room or Space?</h2>
-              <p>An enclosed <b>Room</b> has walls, ceiling, and floor and benefits from calibrating your speaker up close. An open-air <b>Space</b> (like a canyon or stone circle) skips straight to recording reflections.</p>
+              <p>Here’s the whole plan in 3 simple moves: <b>put your Bluetooth speaker down once</b>, calibrate it up close, then <b>walk to 3 spots</b> with your iPhone to record the room.</p>
             </div>
+
+            <svg class="help-diagram" viewBox="0 0 360 92" aria-label="3-step recording overview: Place speaker, calibrate, walk to 3 spots">
+              <rect x="8" y="10" width="102" height="72" rx="7" fill="#ffffff" stroke="#d8d1c5" stroke-width="1.2"/>
+              <rect x="47" y="24" width="24" height="32" rx="4" fill="none" stroke="#1a1917" stroke-width="1.6"/>
+              <circle cx="59" cy="44" r="6" fill="none" stroke="#9c4221" stroke-width="1.6"/>
+              <text x="59" y="72" fill="#1a1917" font-size="9.5" font-weight="600" font-family="sans-serif" text-anchor="middle">1. Place Speaker</text>
+
+              <path d="M114 46 L124 46" stroke="#9c4221" stroke-width="1.5"/>
+              <rect x="129" y="10" width="102" height="72" rx="7" fill="#ffffff" stroke="#d8d1c5" stroke-width="1.2"/>
+              <rect x="148" y="28" width="18" height="24" rx="3" fill="none" stroke="#1a1917" stroke-width="1.5"/>
+              <path d="M170 40 L186 40" stroke="#2c664f" stroke-width="1.4" stroke-dasharray="3 2"/>
+              <rect x="189" y="34" width="24" height="12" rx="2" fill="none" stroke="#2c664f" stroke-width="1.5"/>
+              <text x="180" y="72" fill="#1a1917" font-size="9.5" font-weight="600" font-family="sans-serif" text-anchor="middle">2. Calibrate 15 cm</text>
+
+              <path d="M235 46 L245 46" stroke="#9c4221" stroke-width="1.5"/>
+              <rect x="250" y="10" width="102" height="72" rx="7" fill="#ffffff" stroke="#d8d1c5" stroke-width="1.2"/>
+              <circle cx="274" cy="46" r="5" fill="#9c4221"/>
+              <circle cx="301" cy="30" r="5" fill="#2c664f"/>
+              <circle cx="328" cy="48" r="5" fill="#2c664f"/>
+              <path d="M274 46 L301 30 L328 48" fill="none" stroke="#d8d1c5" stroke-width="1.2" stroke-dasharray="3 2"/>
+              <text x="301" y="72" fill="#1a1917" font-size="9.5" font-weight="600" font-family="sans-serif" text-anchor="middle">3. Walk 3 Spots</text>
+            </svg>
 
             <div class="label-sm">What are you capturing?</div>
             <div class="choice-pair">
@@ -376,7 +401,8 @@
               <div>
                 <span class="step-kicker" style="color:var(--ok);">Analysis Complete</span>
                 <h2 style="margin:2px 0 4px;">Your Room Profile Is Ready</h2>
-                <p class="muted-sm">All spots are analyzed, sized from echo timing, and auto-saved as a draft so you won’t lose your work.</p>
+                <p id="wizard-est-dims" class="muted-sm" style="font-weight:600;color:var(--ink);">Estimated room size will appear here after recording.</p>
+                <p class="muted-xs">All spots are analyzed, sized from echo timing, and auto-saved as a draft so you won’t lose your work.</p>
               </div>
               <span class="badge-ok">Done</span>
             </div>

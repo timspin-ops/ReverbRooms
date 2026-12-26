@@ -1307,6 +1307,9 @@ function createNewRoom(customName = '', initialPositions = [], roomToneSamples =
   const avgRT = positions.length ? positions.reduce((a, p) => a + p.rt60, 0) / positions.length : 0;
   const tag = positions.length ? AcousticDSP.classifyTag(avgRT, positions[0].spectrumDb) : 'Uncaptured';
   const spType = state.spaceType || 'indoor';
+  const estDims = positions.length
+    ? AcousticDSP.estimateRoomDimensions(positions[0], spType === 'outdoor')
+    : { l: 4.5, w: 3.6, h: 2.6, confidence: 'default' };
 
   const room = {
     id: uid(),
@@ -1314,8 +1317,9 @@ function createNewRoom(customName = '', initialPositions = [], roomToneSamples =
     sampleRate: audioCtx ? audioCtx.sampleRate : 48000,
     spaceType: spType,
     geometry: spType === 'outdoor' ? 'canyon' : 'room',
-    provenance: `${tag} · User Recorded Space (${positions.length} spot${positions.length === 1 ? '' : 's'})`,
-    dims: { l: 4.5, w: 3.6, h: 2.6 },
+    provenance: `${tag} · ${positions.length} spot${positions.length === 1 ? '' : 's'} · Est. ${estDims.l}×${estDims.w}×${estDims.h}m`,
+    dims: { l: estDims.l, w: estDims.w, h: estDims.h },
+    dimsEstimated: positions.length > 0,
     speakerX: 0.5, speakerY: 0.2,
     seatAX: 0.5, seatAY: 0.2,
     seatBX: 0.78, seatBY: 0.82,
@@ -1778,6 +1782,10 @@ function renderUI() {
     el('btn-save-capture-room').textContent = state.sessionPositions.length
       ? `Save Room (${state.sessionPositions.length} spot${state.sessionPositions.length === 1 ? '' : 's'}) & Play It Now →`
       : 'Save Room & Play It Now →';
+  }
+  if (el('wizard-est-dims') && state.sessionPositions.length > 0) {
+    const ed = AcousticDSP.estimateRoomDimensions(state.sessionPositions[0], state.spaceType === 'outdoor');
+    el('wizard-est-dims').textContent = `Estimated Size: ~${ed.l} × ${ed.w} × ${ed.h} m (from echo & decay)`;
   }
 
   // STD vs. Placement comparison graph + delta metric cards (current capture session only)

@@ -188,6 +188,7 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
     weak var arView: ARSCNView?
     private var fieldRoot: SCNNode?
     private var waveNodes: [SCNNode] = []
+    private var cloudSystems: [SCNParticleSystem] = []
     private var currentFrequency: Double = 110
     private var currentScale: ARDisplayScale = .walkInRoom
     private var showAllModes = false
@@ -252,15 +253,15 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
     }
 
     func applyMicLevel(_ level: Float) {
-        guard !waveNodes.isEmpty else { return }
         let lv = max(0.0, min(1.0, level))
-        for (idx, node) in waveNodes.enumerated() {
-            let isAntiNode = (idx % 2 == 0)
-            let baseOpacity: CGFloat = isAntiNode ? 0.28 : 0.08
-            let peakBoost: CGFloat = isAntiNode ? 0.72 : 0.28
-            node.opacity = min(1.0, baseOpacity + CGFloat(lv) * peakBoost)
-            let scaleY: Float = 1.0 + lv * (isAntiNode ? 0.16 : 0.06)
-            node.scale = SCNVector3(1.0, scaleY, 1.0)
+        let basePuff: CGFloat = currentScale == .tabletop ? 0.14 : 0.72
+        for (idx, ps) in cloudSystems.enumerated() {
+            let boost = CGFloat(lv) * (idx == 0 ? 0.48 : 0.30)
+            ps.particleSize = basePuff + boost
+            ps.birthRate = CGFloat(currentScale == .tabletop ? 18 : 26) + CGFloat(lv) * 32.0
+        }
+        for node in waveNodes {
+            node.opacity = min(1.0, 0.55 + CGFloat(lv) * 0.45)
         }
     }
 
@@ -304,12 +305,12 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
 
     private func placeInFrontOfCamera(in view: ARSCNView) {
         if let pov = view.pointOfView {
-            // Place 1.8m ahead of the camera and slightly below eye level so you can walk straight into it
+            // Place at natural chest/eye level directly ahead (not near the floor!) so you walk right through the cloud
             let t = pov.simdTransform
             let forward = -SIMD3<Float>(t.columns.2.x, 0, t.columns.2.z)
             let len = simd_length(forward)
             let dir = len > 0.001 ? forward / len : SIMD3<Float>(0, 0, -1)
-            let pos = SIMD3<Float>(t.columns.3.x, t.columns.3.y - 1.15, t.columns.3.z) + dir * 1.8
+            let pos = SIMD3<Float>(t.columns.3.x, t.columns.3.y - 0.12, t.columns.3.z) + dir * 1.35
             var placed = matrix_identity_float4x4
             placed.columns.3 = SIMD4<Float>(pos.x, pos.y, pos.z, 1)
             fieldRoot?.removeFromParentNode()
@@ -319,7 +320,7 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
             self.fieldRoot = root
             self.isPlaced = true
             rebuildWaveGeometry(inside: root)
-            statusText = "Wavefront placed ahead — walk right through it"
+            statusText = "Sound cloud floating ahead — walk right through it"
         }
     }
 
@@ -422,42 +423,93 @@ final class ARStandingWaveController: NSObject, ObservableObject, ARSCNViewDeleg
         return group
     }
 
+    private static func makeSoftCloudSprite() -> UIImage {
+        let size = CGSize(width: 128, height: 128)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            let colors = [
+                UIColor(white: 1.0, alpha: 0.92).cgColor,
+                UIColor(white: 1.0, alpha: 0.42).cgColor,
+                UIColor(white: 1.0, alpha: 0.10).cgColor,
+                UIColor(white: 1.0, alpha: 0.0).cgColor
+            ] as CFArray
+            let locations: [CGFloat] = [0.0, 0.35, 0.72, 1.0]
+            guard let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: locations) else { return }
+            cg.drawRadialGradient(grad, startCenter: center, startRadius: 0, endCenter: center, endRadius: size.width * 0.5, options: [])
+        }
+    }
+
+    private func makeCloudEmitter(width W: Float, height H: Float, length L: Float, color: UIColor, freqHz: Double, sprite: UIImage) -> (SCNNode, SCNParticleSystem) {
+        let ps = SCNParticleSystem()
+        ps.particleImage = sprite
+        ps.particleColor = color.withAlphaComponent(0.32)
+        ps.blendMode = .additive
+        ps.birthRate = CGFloat(currentScale == .tabletop ? 18 : 26)
+        ps.particleLifeSpan = 4.6
+        ps.particleLifeSpanVariation = 1.6
+        ps.particleSize = currentScale == .tabletop ? 0.16 : 0.78
+        ps.particleSizeVariation = currentScale == .tabletop ? 0.06 : 0.28
+        ps.particleVelocity = currentScale == .tabletop ? 0.015 : 0.08
+        ps.particleVelocityVariation = currentScale == .tabletop ? 0.01 : 0.06
+        ps.spreadingAngle = 180
+        ps.emissionDuration = 1000
+        ps.warmupDuration = 3.2 // Cloud is ALREADY full & lush the instant AR opens!
+        ps.isLightingEnabled = false
+        ps.isAffectedByGravity = false
+        ps.isAffectedByPhysicsFields = false
+
+        // Smooth fade-in and fade-out over each cloud puff's lifetime
+        let alphaAnim = CAKeyframeAnimation()
+        alphaAnim.values = [0.0, 0.48, 0.40, 0.0]
+        alphaAnim.keyTimes = [0.0, 0.22, 0.72, 1.0]
+        let prop = SCNParticlePropertyController(animation: alphaAnim)
+        ps.propertyControllers = [.opacity: prop]
+
+        // Emit evenly through a soft 3D volumetric box matching the room's acoustic envelope
+        ps.emitterShape = SCNBox(width: CGFloat(W), height: CGFloat(H), length: CGFloat(L), chamferRadius: CGFloat(min(W, L) * 0.28))
+        ps.birthLocation = .volume
+
+        let node = SCNNode()
+        node.position = SCNVector3(0, 0, 0)
+        node.addParticleSystem(ps)
+
+        // Gentle breathing drift synced softly to frequency
+        let dur = max(0.8, min(2.4, 90.0 / max(35.0, freqHz)))
+        let sway = SCNAction.moveBy(x: 0, y: CGFloat(currentScale == .tabletop ? 0.012 : 0.08), z: 0, duration: dur)
+        sway.timingMode = .easeInEaseOut
+        node.runAction(SCNAction.repeatForever(SCNAction.sequence([sway, sway.reversed()])))
+        return (node, ps)
+    }
+
     private func rebuildWaveGeometry(inside root: SCNNode) {
         root.childNodes.forEach { $0.removeFromParentNode() }
         waveNodes.removeAll()
+        cloudSystems.removeAll()
 
-        let baseL = Float(max(2.0, min(14.0, config.lengthM)))
-        let baseW = Float(max(2.0, min(12.0, config.widthM)))
-        let baseH = Float(max(2.0, min(6.0, config.heightM)))
-        let scaleFactor: Float = currentScale == .tabletop ? (0.62 / max(baseL, baseW)) : 1.0
+        let baseL = Float(max(2.2, min(8.0, config.lengthM)))
+        let baseW = Float(max(2.0, min(6.5, config.widthM)))
+        let baseH = Float(max(1.8, min(3.2, config.heightM)))
+        let scaleFactor: Float = currentScale == .tabletop ? (0.58 / max(baseL, baseW)) : 0.65
 
         let L = baseL * scaleFactor
         let W = baseW * scaleFactor
         let H = baseH * scaleFactor
 
-        // Subtle architectural wireframe room envelope
-        let outlineNode = makeOutlineNode(width: W, height: H, length: L, geometryType: config.geometry)
-        root.addChildNode(outlineNode)
-
-        // Smooth frequency-colored wavefront blob shells (NO orbs!)
+        let sprite = Self.makeSoftCloudSprite()
         let freqsToRender: [Double] = showAllModes
-            ? config.axialModes.prefix(4).map { Double($0) }
+            ? config.axialModes.prefix(3).map { Double($0) }
             : [currentFrequency]
 
         for (idx, hz) in freqsToRender.enumerated() {
             let color = colorForFrequency(hz)
-            let layerOffsets: [Float] = showAllModes ? [0.22 + Float(idx) * 0.18] : [0.26, 0.50, 0.74]
-            for (lIdx, fy) in layerOffsets.enumerated() {
-                let alphaVal: CGFloat = showAllModes ? 0.32 : (0.28 + CGFloat(lIdx) * 0.06)
-                let shell = makeWavefrontShell(width: W * 0.92, length: L * 0.92, heightY: H * fy, freqHz: hz, color: color.withAlphaComponent(alphaVal))
-                let dur = max(0.38, min(1.4, 24.0 / hz))
-                let moveUp = SCNAction.moveBy(x: 0, y: CGFloat(currentScale == .tabletop ? 0.015 : 0.09), z: 0, duration: dur)
-                moveUp.timingMode = .easeInEaseOut
-                let seq = SCNAction.sequence([moveUp, moveUp.reversed()])
-                shell.runAction(SCNAction.sequence([SCNAction.wait(duration: Double(idx + lIdx) * 0.18), SCNAction.repeatForever(seq)]))
-                root.addChildNode(shell)
-                waveNodes.append(shell)
-            }
+            let offsetZ = showAllModes ? (Float(idx) - 1.0) * (L * 0.18) : 0.0
+            let (cloudNode, ps) = makeCloudEmitter(width: W, height: H, length: L, color: color, freqHz: hz, sprite: sprite)
+            cloudNode.position = SCNVector3(0, 0, offsetZ)
+            root.addChildNode(cloudNode)
+            waveNodes.append(cloudNode)
+            cloudSystems.append(ps)
         }
     }
 
