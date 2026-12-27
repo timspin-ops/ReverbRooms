@@ -591,25 +591,48 @@ private struct ARViewContainer: UIViewRepresentable {
     }
 }
 
+@MainActor
+final class MetalCloudState: ObservableObject {
+    @Published var statusText = "Initializing Metal sound cloud…"
+    @Published var hasSavedMap = false
+    @Published var isLockedToSavedMap = false
+    let renderer: MetalSoundCloudRenderer
+
+    init(config: ARRoomConfig) {
+        self.hasSavedMap = config.hasSavedMap
+        let r = MetalSoundCloudRenderer(config: config)
+        self.renderer = r
+        r.onStatus = { [weak self] msg in
+            DispatchQueue.main.async { self?.statusText = msg }
+        }
+        r.onHasMapChanged = { [weak self] has in
+            DispatchQueue.main.async { self?.hasSavedMap = has }
+        }
+        r.onMapLocked = { [weak self] locked in
+            DispatchQueue.main.async { self?.isLockedToSavedMap = locked }
+        }
+    }
+}
+
 struct ARStandingWaveScreen: View {
     let config: ARRoomConfig
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var controller: ARStandingWaveController
+    @StateObject private var cloud: MetalCloudState
     @StateObject private var tone = ARTonePlayer()
     @State private var selectedFreq: Double
     @State private var displayScale: ARDisplayScale = .walkInRoom
-    @State private var showAllModes = false
+    @State private var showAllModes = true
 
     init(config: ARRoomConfig) {
         self.config = config
-        _controller = StateObject(wrappedValue: ARStandingWaveController(config: config))
+        _cloud = StateObject(wrappedValue: MetalCloudState(config: config))
         let initial = Double(config.axialModes.first ?? 110)
         _selectedFreq = State(initialValue: initial)
     }
 
     var body: some View {
         ZStack {
-            ARViewContainer(controller: controller)
+            MetalSoundCloudView(renderer: cloud.renderer)
                 .ignoresSafeArea()
 
             VStack(spacing: 12) {
@@ -620,7 +643,7 @@ struct ARStandingWaveScreen: View {
                             .font(.custom("Georgia", size: 19))
                             .foregroundStyle(Color(red: 0.965, green: 0.953, blue: 0.933))
                             .lineLimit(1)
-                        Text(controller.statusText)
+                        Text(cloud.statusText)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color(red: 0.86, green: 0.83, blue: 0.78))
                             .lineLimit(1)
@@ -628,7 +651,8 @@ struct ARStandingWaveScreen: View {
                     Spacer()
                     Button {
                         tone.stop()
-                        controller.pauseSession()
+                        tone.stopMic()
+                        cloud.renderer.pause()
                         dismiss()
                     } label: {
                         Image(systemName: "xmark")
@@ -658,13 +682,13 @@ struct ARStandingWaveScreen: View {
                         }
                         .pickerStyle(.segmented)
                         .onChange(of: displayScale) { _, newScale in
-                            controller.update(frequency: selectedFreq, scale: newScale, allModes: showAllModes)
+                            cloud.renderer.update(frequency: selectedFreq, scale: newScale, allModes: showAllModes)
                         }
 
                         Button {
-                            controller.placeAtCenter()
+                            cloud.renderer.placeAheadOfCamera()
                         } label: {
-                            Text(controller.isPlaced ? "Re-place" : "Place Here")
+                            Text("Re-center")
                                 .font(.system(size: 12, weight: .semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
@@ -674,12 +698,12 @@ struct ARStandingWaveScreen: View {
                         }
                     }
 
-                    // Mode Frequency Chips (with All Modes option + frequency color coding)
+                    // Mode Frequency Chips (starts in lush All Modes!)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             Button {
                                 showAllModes.toggle()
-                                controller.update(frequency: selectedFreq, scale: displayScale, allModes: showAllModes)
+                                cloud.renderer.update(frequency: selectedFreq, scale: displayScale, allModes: showAllModes)
                             } label: {
                                 Text("All Modes")
                                     .font(.system(size: 12, weight: .semibold))
@@ -696,7 +720,7 @@ struct ARStandingWaveScreen: View {
                                     showAllModes = false
                                     selectedFreq = Double(hz)
                                     tone.updateFrequency(selectedFreq)
-                                    controller.update(frequency: selectedFreq, scale: displayScale, allModes: false)
+                                    cloud.renderer.update(frequency: selectedFreq, scale: displayScale, allModes: false)
                                 } label: {
                                     Text("\(hz) Hz")
                                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -710,14 +734,14 @@ struct ARStandingWaveScreen: View {
                         }
                     }
 
-                    // Compact frequency-color legend + honest model note
+                    // Compact frequency-color legend
                     HStack(spacing: 10) {
                         Label("Bass <120Hz", systemImage: "circle.fill")
-                            .foregroundStyle(Color(red: 0.722, green: 0.290, blue: 0.165))
+                            .foregroundStyle(Color(red: 0.86, green: 0.36, blue: 0.19))
                         Label("Low-Mid", systemImage: "circle.fill")
-                            .foregroundStyle(Color(red: 0.851, green: 0.584, blue: 0.247))
+                            .foregroundStyle(Color(red: 0.93, green: 0.64, blue: 0.25))
                         Label("Upper-Mid", systemImage: "circle.fill")
-                            .foregroundStyle(Color(red: 0.231, green: 0.541, blue: 0.447))
+                            .foregroundStyle(Color(red: 0.28, green: 0.70, blue: 0.56))
                         Spacer()
                     }
                     .font(.system(size: 9.5, weight: .medium))
@@ -733,14 +757,14 @@ struct ARStandingWaveScreen: View {
                             .onChange(of: selectedFreq) { _, newHz in
                                 showAllModes = false
                                 tone.updateFrequency(newHz)
-                                controller.update(frequency: newHz, scale: displayScale, allModes: false)
+                                cloud.renderer.update(frequency: newHz, scale: displayScale, allModes: false)
                             }
                     }
 
                     HStack(spacing: 8) {
                         Button {
                             tone.onMicLevel = { lv in
-                                controller.applyMicLevel(lv)
+                                cloud.renderer.setMicLevel(lv)
                             }
                             tone.toggleMic()
                         } label: {
@@ -766,9 +790,9 @@ struct ARStandingWaveScreen: View {
                         }
 
                         Button {
-                            controller.saveWorldMap()
+                            cloud.renderer.saveWorldMap()
                         } label: {
-                            Label(controller.hasSavedMap ? "Update Map" : "Save Map", systemImage: "bookmark")
+                            Label(cloud.hasSavedMap ? "Update Map" : "Save Map", systemImage: "bookmark")
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 11)
@@ -789,10 +813,13 @@ struct ARStandingWaveScreen: View {
                 .padding(.bottom, 16)
             }
         }
+        .onAppear {
+            cloud.renderer.update(frequency: selectedFreq, scale: displayScale, allModes: showAllModes)
+        }
         .onDisappear {
             tone.stop()
             tone.stopMic()
-            controller.pauseSession()
+            cloud.renderer.pause()
         }
     }
 }
