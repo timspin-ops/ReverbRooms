@@ -89,6 +89,14 @@ html, body {
   flex-shrink: 0;
   color: var(--accent);
 }
+.brand-mark-img {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  flex-shrink: 0;
+  display: block;
+  box-shadow: 0 1px 4px rgba(26, 25, 23, 0.18);
+}
 
 .brand h1 {
   font-family: var(--font-serif);
@@ -701,35 +709,46 @@ html, body {
   border-color: var(--ink);
 }
 
-/* ── Lush Animated Acoustic Splash Screen ───────────────── */
+/* ── Editorial Architectural Splash Screen ──────────────── */
 .splash-screen {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: radial-gradient(95% 70% at 50% 46%, #2c1e16 0%, #171311 55%, #0e0c0b 100%);
-  color: #f6f3ee;
+  background: #f2ede4;
+  color: #1a1917;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 28px;
+  justify-content: flex-end;
+  padding: 28px 24px calc(48px + env(safe-area-inset-bottom));
   text-align: center;
   overflow: hidden;
-  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s ease;
+  transition: opacity 0.55s ease, visibility 0.55s ease;
   cursor: pointer;
 }
 .splash-screen.splash-hide {
   opacity: 0;
-  transform: scale(1.04);
   visibility: hidden;
   pointer-events: none;
 }
-.splash-canvas {
+.splash-art-img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  display: block;
+  object-fit: cover;
+  object-position: center 42%;
+  animation: splashSettle 3.8s ease-out both;
+}
+@keyframes splashSettle {
+  from { transform: scale(1.06); }
+  to { transform: scale(1.0); }
+}
+.splash-overlay-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(242, 237, 228, 0.08) 0%, rgba(242, 237, 228, 0.0) 45%, rgba(242, 237, 228, 0.88) 78%, rgba(242, 237, 228, 0.98) 100%);
+  pointer-events: none;
 }
 .splash-content {
   position: relative;
@@ -737,61 +756,53 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  max-width: 340px;
-  animation: splashRise 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  gap: 10px;
+  max-width: 320px;
+  animation: splashRise 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes splashRise {
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.splash-kicker {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: #e8b86d;
-  opacity: 0.9;
+.splash-logo-badge {
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  box-shadow: 0 6px 20px rgba(26, 25, 23, 0.18);
+  margin-bottom: 2px;
 }
 .splash-title {
   font-family: var(--font-serif);
-  font-size: clamp(2.5rem, 11vw, 3.4rem);
-  font-weight: 400;
+  font-size: clamp(2.1rem, 9.5vw, 2.75rem);
+  font-weight: 500;
   letter-spacing: -0.025em;
   margin: 0;
-  line-height: 1.0;
-  background: linear-gradient(135deg, #fffaf2 0%, #f1d9b4 48%, #d9825b 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.splash-rule {
-  width: 56px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(232, 184, 109, 0.8), transparent);
+  line-height: 1.05;
+  color: #1a1917;
 }
 .splash-sub {
-  font-size: 0.96rem;
-  color: rgba(246, 243, 238, 0.78);
+  font-size: 0.94rem;
+  color: #4a453e;
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.48;
 }
 .splash-hint {
-  margin-top: 12px;
+  margin-top: 8px;
   font-family: var(--font-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #f0dfd1;
-  padding: 8px 18px;
+  color: #9c4221;
+  padding: 7px 16px;
   border-radius: 999px;
-  border: 1px solid rgba(232, 184, 109, 0.4);
-  background: rgba(20, 16, 13, 0.45);
-  animation: splashBreath 2.4s ease-in-out infinite;
+  border: 1px solid rgba(156, 66, 33, 0.35);
+  background: rgba(255, 255, 255, 0.72);
+  animation: splashBreath 2.2s ease-in-out infinite;
 }
 @keyframes splashBreath {
-  0%, 100% { opacity: 0.6; transform: scale(0.98); }
-  50% { opacity: 1; transform: scale(1.02); }
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
 }
 .badge-flat {
   font-family: var(--font-mono);
