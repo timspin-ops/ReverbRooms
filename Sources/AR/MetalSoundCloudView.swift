@@ -90,11 +90,11 @@ struct ParticleOut {
 
 static inline float3 freqColor(float hz) {
     if (hz < 120.0) {
-        return float3(0.86, 0.36, 0.19); // warm terracotta bass
+        return float3(1.0, 0.34, 0.16);  // vivid ember terracotta-coral (bass)
     } else if (hz < 220.0) {
-        return float3(0.93, 0.64, 0.25); // burnished amber low-mid
+        return float3(1.0, 0.72, 0.18);  // vivid golden amber (low-mid)
     }
-    return float3(0.28, 0.70, 0.56);     // luminous sage/teal upper-mid
+    return float3(0.18, 0.90, 0.70);     // luminous emerald-teal (upper-mid)
 }
 
 vertex ParticleOut cloudVertex(
@@ -113,9 +113,9 @@ vertex ParticleOut cloudVertex(
     float3 local = np * dims;
 
     // Gentle organic floating drift inside the volumetric cloud
-    local.x += sin(t * 0.55 + seed * 19.3) * (dims.x * 0.018);
-    local.y += cos(t * 0.48 + seed * 13.7) * (dims.y * 0.024);
-    local.z += sin(t * 0.52 + seed * 23.1) * (dims.z * 0.018);
+    local.x += sin(t * 0.55 + seed * 19.3) * (dims.x * 0.022);
+    local.y += cos(t * 0.48 + seed * 13.7) * (dims.y * 0.028);
+    local.z += sin(t * 0.52 + seed * 23.1) * (dims.z * 0.022);
 
     // Physical 3D standing-wave pressure evaluation
     float speed = 343.0;
@@ -124,30 +124,37 @@ vertex ParticleOut cloudVertex(
     float kH = M_PI_F * max(1.0, round(dims.y / max(0.35, (speed / freq) * 0.5))) / max(0.35, dims.y);
 
     float omega = clamp(freq * 0.045, 1.6, 7.5);
-    float pulse = 0.60 + 0.40 * sin(t * omega);
+    float pulse = 0.72 + 0.28 * sin(t * omega);
 
     float3 col;
     float pressure;
     if (allModes > 0.5) {
-        float pBass = abs(cos(k1 * 0.7 * (local.z + dims.z * 0.5)) * cos(kW * 0.6 * (local.x + dims.x * 0.5)));
-        float pMid  = abs(cos(k1 * 1.25 * (local.z + dims.z * 0.5)) * cos(kH * 1.0 * (local.y + dims.y * 0.5)));
-        float pHigh = abs(cos(k1 * 1.9 * (local.z + dims.z * 0.5)) * cos(kW * 1.5 * (local.x + dims.x * 0.5)));
-        float3 cB = float3(0.86, 0.36, 0.19) * pBass;
-        float3 cM = float3(0.93, 0.64, 0.25) * pMid * 0.85;
-        float3 cH = float3(0.28, 0.70, 0.56) * pHigh * 0.75;
-        col = normalize(max(cB + cM + cH, float3(0.001))) * 0.95;
-        pressure = max(pBass, max(pMid * 0.9, pHigh * 0.85));
+        // Assign each particle softly by harmonic layer so ALL frequencies show distinct vivid bands at once!
+        float pBass = abs(cos(k1 * 0.72 * (local.z + dims.z * 0.5)) * cos(kW * 0.65 * (local.x + dims.x * 0.5)));
+        float pMid  = abs(cos(k1 * 1.30 * (local.z + dims.z * 0.5)) * cos(kH * 1.05 * (local.y + dims.y * 0.5)));
+        float pHigh = abs(cos(k1 * 2.00 * (local.z + dims.z * 0.5)) * cos(kW * 1.55 * (local.x + dims.x * 0.5)));
+        float layer = fmod(seed * 3.0, 3.0);
+        if (layer < 1.0) {
+            col = float3(1.0, 0.34, 0.16);
+            pressure = pBass;
+        } else if (layer < 2.0) {
+            col = float3(1.0, 0.72, 0.18);
+            pressure = pMid;
+        } else {
+            col = float3(0.18, 0.90, 0.70);
+            pressure = pHigh;
+        }
     } else {
-        float p = abs(cos(kW * (local.x + dims.x * 0.5)) * cos(k1 * (local.z + dims.z * 0.5)) * (0.55 + 0.45 * cos(kH * (local.y + dims.y * 0.5))));
+        float p = abs(cos(kW * (local.x + dims.x * 0.5)) * cos(k1 * (local.z + dims.z * 0.5)) * (0.60 + 0.40 * cos(kH * (local.y + dims.y * 0.5))));
         col = freqColor(freq);
         pressure = p;
     }
 
     // Soft spherical envelope so edges fade smoothly into room air (never a hard box!)
     float edgeDist = length(np * 2.0);
-    float edgeFade = 1.0 - smoothstep(0.65, 1.08, edgeDist);
+    float edgeFade = 1.0 - smoothstep(0.68, 1.12, edgeDist);
 
-    float intensity = pow(pressure, 1.25) * pulse * edgeFade * (0.72 + mic * 1.15);
+    float intensity = pow(max(0.0, pressure), 1.05) * pulse * edgeFade * (0.95 + mic * 1.35);
 
     float3 worldPos = u.cloudOrigin.xyz + local;
     float4 clipPos = u.viewProjection * float4(worldPos, 1.0);
@@ -155,17 +162,17 @@ vertex ParticleOut cloudVertex(
     float dist = max(0.25, -camPos.z);
 
     float pxScale = u.viewportSize.w;
-    float pSize = clamp((pxScale * (0.55 + intensity * 1.45 + mic * 0.55)) / dist, 1.5, 48.0);
+    float pSize = clamp((pxScale * (0.85 + intensity * 1.85 + mic * 0.65)) / dist, 2.0, 68.0);
 
-    // Subtle cull of ultra-quiet null particles to reveal crisp acoustic node gaps
-    if (intensity < 0.08 || clipPos.w <= 0.05) {
+    // Cull ultra-quiet null particles to keep crisp empty air gaps between standing-wave bands
+    if (intensity < 0.09 || clipPos.w <= 0.05) {
         pSize = 0.0;
     }
 
     ParticleOut out;
     out.position = clipPos;
     out.pointSize = pSize;
-    out.color = float4(col, saturate(intensity * 0.42));
+    out.color = float4(col, saturate(intensity * 0.78));
     out.viewDepth = dist;
     float2 ndc = clipPos.xy / max(0.0001, clipPos.w);
     out.screenUV = float2(ndc.x * 0.5 + 0.5, 1.0 - (ndc.y * 0.5 + 0.5));
@@ -182,9 +189,9 @@ fragment float4 cloudFragment(
     float r2 = dot(d, d);
     if (r2 > 0.25) discard_fragment();
 
-    // Soft Gaussian radial glow (zero hard dots or edges!)
-    float gaussian = exp(-r2 * 13.5);
-    float alpha = in.color.a * gaussian;
+    // Lush soft Gaussian mist glow (no hard circle edges!)
+    float gaussian = exp(-r2 * 8.5);
+    float alpha = saturate(in.color.a * gaussian);
 
     // Optional LiDAR sceneDepth occlusion so the cloud stops cleanly at real walls & furniture!
     if (u.viewportSize.z > 0.5) {
