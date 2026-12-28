@@ -147,27 +147,28 @@ vertex ParticleOut cloudVertex(
 
     // Soft spherical boundary fade
     float edgeDist = length(np * 2.0);
-    float edgeFade = 1.0 - smoothstep(0.74, 1.06, edgeDist);
+    float edgeFade = 1.0 - smoothstep(0.78, 1.08, edgeDist);
 
-    float intensity = pow(max(0.0, pressure), 1.45) * pulse * edgeFade * (0.90 + mic * 0.95);
+    float intensity = pow(max(0.0, pressure), 1.15) * pulse * edgeFade * (0.95 + mic * 0.90);
 
     float3 worldPos = u.cloudOrigin.xyz + local;
     float4 clipPos = u.viewProjection * float4(worldPos, 1.0);
     float4 camPos = u.cameraToWorldInv * float4(worldPos, 1.0);
     float dist = max(0.25, -camPos.z);
 
-    // Crisp, architectural LiDAR-style point size (NOT giant blurry disco blobs!)
-    float pSize = clamp((10.5 * (0.45 + intensity * 1.15 + mic * 0.35)) / dist, 1.5, 11.0);
+    // Crisp Retina-scaled architectural point size (clearly visible on 3x iPhone screens without giant disco blobs!)
+    float pxScale = u.viewportSize.w * 0.55;
+    float pSize = clamp((pxScale * (0.55 + intensity * 0.95 + mic * 0.30)) / dist, 4.0, 22.0);
 
-    // Cull quiet null particles so real quiet zones stay crystal clear
-    if (intensity < 0.24 || clipPos.w <= 0.05) {
+    // Cull only near-zero quiet nulls so standing-wave bands & gaps stay clearly readable
+    if (intensity < 0.14 || clipPos.w <= 0.05) {
         pSize = 0.0;
     }
 
     ParticleOut out;
     out.position = clipPos;
     out.pointSize = pSize;
-    out.color = float4(col, saturate(intensity * 0.86));
+    out.color = float4(col, saturate(0.25 + intensity * 0.72));
     out.viewDepth = dist;
     float2 ndc = clipPos.xy / max(0.0001, clipPos.w);
     out.screenUV = float2(ndc.x * 0.5 + 0.5, 1.0 - (ndc.y * 0.5 + 0.5));
@@ -184,19 +185,20 @@ fragment float4 cloudFragment(
     float r2 = dot(d, d);
     if (r2 > 0.25) discard_fragment();
 
-    // Clean, sharp-edged architectural point with subtle anti-aliased halo
-    float core = 1.0 - smoothstep(0.09, 0.25, r2);
+    // Clean, sharp-core architectural dot with smooth anti-aliased edge
+    float core = 1.0 - smoothstep(0.11, 0.25, r2);
     float alpha = saturate(in.color.a * core);
 
-    // Optional LiDAR sceneDepth occlusion so the cloud stops cleanly at real walls & furniture!
+    // Soft LiDAR depth fade (never hard-discards the entire cloud on misaligned frames)
     if (u.viewportSize.z > 0.5) {
         constexpr sampler ds(coord::normalized, address::clamp_to_edge, filter::linear);
         float3 dt = u.imageTransform * float3(in.screenUV, 1.0);
-        float sceneD = depthTex.sample(ds, dt.xy).r;
-        if (sceneD > 0.05) {
-            float diff = sceneD - in.viewDepth;
-            if (diff < -0.06) discard_fragment();
-            alpha *= smoothstep(-0.06, 0.22, diff);
+        if (dt.x >= 0.0 && dt.x <= 1.0 && dt.y >= 0.0 && dt.y <= 1.0) {
+            float sceneD = depthTex.sample(ds, dt.xy).r;
+            if (sceneD > 0.15) {
+                float diff = sceneD - in.viewDepth;
+                alpha *= mix(0.25, 1.0, smoothstep(-0.15, 0.20, diff));
+            }
         }
     }
 
